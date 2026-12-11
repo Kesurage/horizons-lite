@@ -1,17 +1,22 @@
 # Attribution & Licenses
 
-horizons-lite is a new project (not a fork) that continues the idea of CodeLove and vendors upstream sources for reference.
+horizons-lite is a continuation of CodeLove (same authors' permission, GPL-3.0), built on the love-android runtime.
 
 | Component | Author | License | Where |
 | --- | --- | --- | --- |
-| horizons-lite studio code | horizons-lite contributors | GPL-3.0 (this repo's `LICENSE`) | `app/src/*` |
-| Fengari (Lua 5.3 VM in JS) | fengari.io | MIT | `app/vendor/fengari-web.js` |
-| LÖVE (love2d) 11.5 source | LÖVE Devs (love2d.org) | zlib | `vendor/love2d/` |
-| CodeLove source | joa-no (github.com/joa-no/CodeLove) | GPL-3.0 (editor/tooling) | `vendor/codelove/` |
-| Defold | Defold Foundation (defold.com) | (reference only — no code included) | — |
+| horizons-lite studio + horizons framework | Kesurage & CodeLove authors | GPL-3.0 (this repo's `LICENSE`) | `app/` |
+| CodeLove 1.3.0 base | joa-no (github.com/joa-no/CodeLove) | GPL-3.0 (editor/tooling) | the whole `app/` tree derives from it; upstream docs in `docs/codelove-upstream/` |
+| LÖVE runtime | LÖVE Devs (love2d.org) | zlib | submodule `app/src/main/cpp/love` @ 792690b |
+| megasource (SDL & co) | love2d Devs | zlib/IJG etc. | submodule `app/src/main/cpp/megasource` @ 5118c13 |
+| Sora Editor | rosemoe | LGPL-2.1 | Maven `io.github.rosemoe:editor:0.24.7` |
+| BouncyCastle | Bouncy Castle | MIT-style | Maven, export signing |
+| apksig | Android/AOSP | Apache-2.0 | Maven, export signing |
+| Fengari (Lua 5.3 in JS) | fengari.io | MIT | `webapp/vendor/fengari-web.js` (companion web IDE only) |
+| love2d 11.5 snapshot | LÖVE Devs | zlib | `vendor/love2d/` (reference) |
+| Defold | Defold Foundation | its own license | reference only — no code included |
 
 Notes:
 
-- `vendor/love2d` and `vendor/codelove` are vendored **unmodified** from their upstream repositories (love2d 11.5 tag; CodeLove `main` at commit 610587b, "Document published 1.3.0 release and final build provenance"). Their own license files are retained in place.
-- horizons-lite's own code is GPL-3.0 to match CodeLove's spirit and licensing: the studio code and the vendored GPL work can be distributed together.
-- horizons-lite is not affiliated with or endorsed by the LÖVE project, CodeLove, or the Defold Foundation.
+- CodeLove's own license files ship at the repo root: `LICENSE.codelove`, `LICENSE-runtime.txt`, `license.txt`, `LICENSING.md`, `TERMS.md`.
+- The runtime source notice (`META-INF/CODELOVE-SOURCE.txt`) written by `tools/write_source_revision.py` intentionally keeps pointing at the upstream CodeLove commit — provenance stays honest.
+- horizons-lite is not affiliated with or endorsed by the LÖVE project, CodeLove, or the Defold Foundation. Defold is used as a design reference (project layout, editor/runtime separation); no Defold code is included.

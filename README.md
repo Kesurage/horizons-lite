@@ -1,97 +1,64 @@
 # horizons-lite
 
-**Lua & LÖVE development studio, in a single HTML file.**
+**A native Lua & LÖVE game studio for Android — CodeLove's next chapter, built for one open-world game.**
 
-horizons-lite takes [CodeLove](https://github.com/joa-no/CodeLove)'s philosophy — *a code-first, native Lua + LÖVE environment for phones, no build servers* — and makes it run anywhere a browser runs: Android, iOS, desktop, offline. It is **not a fork**; it is a new project that vendors the LÖVE 11.5 and CodeLove sources for study/reference and implements the studio experience on web standards:
+horizons-lite takes the CodeLove 1.3.0 source (which we co-created) as its foundation and grows it into the engine we need: the same code-first Android studio you know — editor, runtime, console, exporter — plus a **game framework** (Defold-style project layout, Godot-style nodes) and a **BYOK AI assistant** (DeepSeek / Gemini / GLM / OpenRouter / Ollama) that can build files for you.
 
-- a real **Lua 5.3 VM** (Fengari) — not a toy interpreter,
-- a **working preview** implementing the core LÖVE 2D API on a canvas,
-- a **code editor** with LÖVE autocomplete, symbol keys for touch screens,
-- a **virtual project filesystem** (`main.lua`, `conf.lua`, folders) with `.love` export,
-- a **console + debug + inspect** dock,
-- an **AI assistant** (BYOK — bring your own key) with Talk and Build modes, Gemini/GLM/OpenRouter/Groq/Ollama/LM Studio providers, and a "full access" agent mode that writes files and runs the game,
-- a **full in-app guide** (F1) with a searchable LÖVE API reference — written for people who have never used LÖVE.
+> Base: CodeLove by joa-no (GPL-3.0), used with permission as a continuation of our own work.
+> Runs LÖVE 11.5 (zlib) via the love-android native runtime. Not affiliated with the LÖVE project or Defold.
 
-> The original CodeLove is a demo/prototype of what native Android Lua development could be. horizons-lite is the web-native realization of that idea.
+## What horizons-lite adds on top of CodeLove
 
-## Quick start
+| Feature | What it does |
+| --- | --- |
+| **Horizons game framework** (`lib/horizons`) | Godot-style node tree, Defold-style scenes + project layout, chunked infinite world, camera, items, inventory, input map, save system — Lua on LÖVE |
+| **Starter open-world game** | Don't-Starve-like top-down: harvest trees/rocks/bushes, item drops, hotbar inventory, eating, day/night, autosave — ready to extend |
+| **Typed file creation** | + → "New game file (choose type)" → Entity / Scene / World layer / Item / UI / Config / Script — lands in the right folder with runnable boilerplate |
+| **New Horizons game project** | + → one tap writes the whole structured template into your project folder |
+| **AI assistant (BYOK)** | Talk mode (LÖVE/framework expert) and Build mode (agent that writes `-- FILE:` blocks and applies them into your project; "full access" applies + opens automatically) |
+| **Local model support** | Ollama / LM Studio endpoints (cleartext enabled for localhost) — AI offline, free |
 
-Open `app/index.html` (in `download/` it is the standalone `horizons-lite/index.html`). That's it — everything is inline, no build, no install, works offline.
-
-Write your game:
-
-```lua
-function love.load()   -- runs once
-  x = 400
-end
-
-function love.update(dt)   -- runs every frame
-  x = x + 200 * dt         -- dt = seconds since last frame
-end
-
-function love.draw()       -- draw here
-  love.graphics.circle("fill", x, 300, 30)
-end
-```
-
-Press **Run** (Ctrl+Enter). Press **F1** for the full guide.
+Everything CodeLove had stays: Lua syntax editor (Sora), SAF project folders, in-game console, `.love` import/export, offline per-game APK/AAB export, themes, languages (EN/PT/ES).
 
 ## Repository layout
 
 ```
-app/
-  index.html          the single-file studio (assembled; also in download/)
-  src/                the 9 source parts it is assembled from
-  vendor/             fengari-web.js (MIT) — the Lua 5.3 runtime
-vendor/
-  love2d/            LÖVE 11.5 upstream source (reference; zlib license)
-  codelove/          CodeLove upstream source (GPL-3.0; study reference)
+app/                     the Android app (CodeLove base + horizons additions)
+  src/normal/java/…/     editor: Workspace, HorizonsTemplates, HorizonsAi, …
+  src/main/cpp/          LÖVE native runtime (love + megasource submodules)
+  src/normal/assets/horizons-template/   the game template (framework + starter game)
 docs/
-  ENGINE_MANUAL.md    the full engine-level manual (also delivered as PDF)
-  GETTING_STARTED.md
-  AI_BYOK.md
-  ARCHITECTURE.md
-samples/              ready-to-run projects (pong, clicker, shooter, platformer)
-tools/
-  serve.sh           local static server for development
+  HORIZONS_FRAMEWORK.md  the framework API guide (what the AI also knows)
+  ENGINE_MANUAL.md       LÖVE-from-zero manual (+ PDF)
+  codelove-upstream/     archived upstream docs
+webapp/                  companion single-file web IDE (browser testing of Lua code)
+tools/                   build & validation scripts (from upstream, extended)
+signing/                 release keystore (personal project key — see docs/RELEASE.md)
+vendor/love2d/           reference source snapshot (LÖVE 11.5 tag)
+submodules               love + megasource at the CodeLove 1.3.0 pins
 ```
 
-## What is implemented vs. real LÖVE
+## Building the APK
 
-| Area | Status |
-| --- | --- |
-| `love.load/update/draw` | full |
-| keyboard / mouse / touch / wheel callbacks | full (mouse+touch unified like Android) |
-| `love.graphics` 2D shapes, text, transforms, canvas sizes | full (2D canvas backend) |
-| `love.filesystem` | full — backed by the virtual project FS (localStorage) |
-| images (`newImage`/`draw`) | full for uploaded assets (base64) |
-| audio | `<audio>` playback for uploaded assets, stubbed otherwise |
-| `love.math`, `love.timer`, `love.system`, `love.window`, `love.event.quit` | implemented |
-| physics / threads / shaders / video | stubbed or omitted (documented) |
-| `.love` export | yes (STORE zip; runs on desktop LÖVE 11.5) |
+CI builds it on every push to `main` (GitHub Actions → artifact `horizons-lite-apk`) and attaches signed APKs to `v*` tag releases. Locally:
 
-Everything the preview supports is also documented in the in-app API reference (F1 → API reference tab).
+```bash
+git clone --recurse-submodules https://github.com/Kesurage/horizons-lite
+cd horizons-lite
+export CODELOVE_RELEASE_STORE_FILE=$PWD/signing/horizons-release.jks
+export CODELOVE_RELEASE_STORE_PASSWORD=horizonslite2026
+export CODELOVE_RELEASE_KEY_ALIAS=horizons
+export CODELOVE_RELEASE_KEY_PASSWORD=horizonslite2026
+bash ./gradlew assembleNormalRecordRelease
+# → app/build/outputs/apk/normalRecord/release/app-normal-record-release.apk
+```
 
-## AI BYOK
+Requirements: JDK 17, Android SDK platform 37, NDK 27.3.13750724, CMake + Ninja. See `docs/codelove-upstream/rebuild-and-relink.md` for the native runtime details.
 
-Providers: **Gemini** (free tier models), **Z.ai GLM** (glm-4-flash family), **OpenRouter** (`:free` models), **Groq** (free tier), **Ollama** + **LM Studio** (local, offline, free), and any custom OpenAI-compatible endpoint. Keys are stored **only in your browser's localStorage** and sent only to the provider you choose. See `docs/AI_BYOK.md`.
+## The game this engine is built for
 
-**Talk mode** answers questions with real LÖVE code. **Build mode** is an agent: it reads your project, emits `-- FILE:` blocks, and (with full-access enabled) writes the files and starts the game itself.
+Open-world top-down (galaxy-scale ambitions, chunked streaming), Minecraft-ish survival loop, world items, Don't Starve Together vibe. The template in `app/src/normal/assets/horizons-template/` is the starting skeleton: chunk generation rules in `game/world/biomes.lua`, entities as nodes in `game/entities/`, items as data in `data/items/`, balance in `data/config/balance.lua`. Extend it — or open the AI assistant, switch to Build, and describe what you want.
 
-## Licenses & attribution
+## License
 
-- horizons-lite studio code: **GPL-3.0** (same spirit as CodeLove, whose idea it continues).
-- `app/vendor/fengari-web.js`: MIT © fengari.io.
-- `vendor/love2d/`: LÖVE is © 2006–2026 LÖVE Devs, **zlib license** (vendored unmodified for reference).
-- `vendor/codelove/`: CodeLove © joa-no, **GPL-3.0** (vendored unmodified for reference/attribu­tion).
-- Defold (defold/defold) was used as a design reference for editor/runtime separation and asset handling; no Defold code is included (its license and scale do not fit a single-file app).
-- Not affiliated with or endorsed by the LÖVE project, CodeLove, or Defold.
-
-See `LICENSE`, `ATTRIBUTIONS.md`.
-
-## Docs
-
-- `docs/GETTING_STARTED.md` — from zero to a running game in 10 minutes.
-- `docs/ENGINE_MANUAL.md` — the full engine-level manual (callbacks, modules, filesystem, math, patterns, debugging, porting notes). Also delivered as a PDF.
-- `docs/AI_BYOK.md` — AI providers, modes, security notes.
-- `docs/ARCHITECTURE.md` — how the single file is assembled and how the runtime maps LÖVE → canvas.
+GPL-3.0 (see LICENSE) — inherited from CodeLove. Third-party: LÖVE (zlib), Sora Editor (LGPL, upstream AAR), Fengari (MIT, webapp only), BouncyCastle/apksig (their licenses), full notices in-app. See ATTRIBUTIONS.md and LICENSE.codelove.
