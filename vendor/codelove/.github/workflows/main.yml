@@ -1,0 +1,513 @@
+name: build
+run-name: "${{ inputs.mode == 'release' && 'Release' || 'Development' }} — ${{ inputs.build_name || 'CodeLove' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_name:
+        description: 'Build name (optional)'
+        type: string
+        required: false
+        default: ''
+      mode:
+        description: 'Development: signed test APK; Release: full publication validation'
+        type: choice
+        options: [development, release]
+        default: development
+      build_aab:
+        description: 'Also build Android App Bundles (release mode only)'
+        type: boolean
+        default: false
+
+jobs:
+  build-android:
+    runs-on: ubuntu-24.04
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs='-Xmx4G'"
+    steps:
+    - name: Install native build dependencies
+      run: sudo apt-get update && sudo apt-get install -y ninja-build cmake
+    - name: Checkout
+      uses: actions/checkout@v5
+      with:
+        submodules: true
+    - name: Setup Java 17
+      uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: 17
+        cache: gradle
+    - name: Check offline APK identity validation
+      run: |
+        mkdir -p "$RUNNER_TEMP/offline-identity-classes"
+        javac -d "$RUNNER_TEMP/offline-identity-classes" \
+          app/src/normal/java/org/love2d/android/OfflineApkIdentity.java \
+          app/src/testOffline/java/org/love2d/android/OfflineApkIdentityCheck.java
+        java -cp "$RUNNER_TEMP/offline-identity-classes" \
+          org.love2d.android.OfflineApkIdentityCheck
+    - name: Check binary manifest decoding
+      run: |
+        mkdir -p "$RUNNER_TEMP/offline-manifest-classes"
+        javac -d "$RUNNER_TEMP/offline-manifest-classes" \
+          app/src/normal/java/org/love2d/android/OfflineBinaryManifest.java \
+          app/src/testOffline/java/org/love2d/android/OfflineBinaryManifestCheck.java
+        java -cp "$RUNNER_TEMP/offline-manifest-classes" \
+          org.love2d.android.OfflineBinaryManifestCheck
+    - name: Check offline AAB template fixtures
+      run: python3 -m unittest discover -s tools -p 'test_*aab_template.py' -v
+    - name: Check offline AAB manifest fixtures
+      run: python3 -m unittest discover -s tools -p 'test_aab_manifest.py' -v
+    - name: Prepare release signing
+      env:
+        CODELOVE_KEYSTORE_BASE64: ${{ secrets.CODELOVE_KEYSTORE_BASE64 }}
+        CODELOVE_RELEASE_STORE_PASSWORD: ${{ secrets.CODELOVE_KEYSTORE_PASSWORD }}
+        CODELOVE_RELEASE_KEY_ALIAS: ${{ secrets.CODELOVE_KEY_ALIAS }}
+      run: |
+        set -euo pipefail
+        printf '%s' "$CODELOVE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/codelove-release.jks"
+        # Reject unexpected subject metadata without printing the certificate subject.
+        subject=$(keytool -exportcert -storetype PKCS12 \
+          -keystore "$RUNNER_TEMP/codelove-release.jks" \
+          -alias "$CODELOVE_RELEASE_KEY_ALIAS" \
+          -storepass:env CODELOVE_RELEASE_STORE_PASSWORD \
+          | openssl x509 -inform DER -noout -subject -nameopt RFC2253)
+        if [ "$subject" != "subject=CN=CodeLove,O=CodeLove" ]; then
+          echo "::error::Release signing certificate must use the approved CodeLove-only subject."
+          exit 1
+        fi
+    - name: Record corresponding source revisions
+      shell: bash
+      run: python3 tools/write_source_revision.py
+    - name: Prepare original NDK runtime notice
+      shell: bash
+      run: |
+        set -euo pipefail
+        NDK="$ANDROID_HOME/ndk/27.3.13750724"
+        if [ ! -f "$NDK/source.properties" ]; then
+          sdkmanager "ndk;27.3.13750724"
+        fi
+        python3 tools/prepare_ndk_runtime_notice.py "$NDK"
+    - name: Collect exact Guava and JetBrains source notices
+      run: python3 tools/collect_jvm_source_notices.py
+    - name: Prepare bundled offline embed template
+      shell: bash
+      run: |
+        set -euo pipefail
+        # This placeholder is only for building the standalone embed template.
+        # Never include it as a real game or in the normal workspace.
+        mkdir -p app/src/embed/assets app/src/normal/assets/offline
+        python3 - <<'PY'
+        from zipfile import ZipFile, ZIP_DEFLATED
+        with ZipFile('app/src/embed/assets/game.love', 'w', ZIP_DEFLATED) as z:
+            z.writestr('main.lua', "error('CodeLove template placeholder')\n")
+        PY
+        # No release signing environment in this step: build an unsigned
+        # embed-flavor APK for later per-game signing on the device.
+        bash ./gradlew assembleEmbedNoRecordRelease bundleEmbedNoRecordRelease \
+          '-Papp.name=CodeLove Offline Template' \
+          '-Papp.application_id=com.example.codelove.offlinetemplate' \
+          '-Papp.version_name=1.0.0' '-Papp.version_code=1'
+        TEMPLATE=app/build/outputs/apk/embedNoRecord/release/app-embed-noRecord-release-unsigned.apk
+        test -s "$TEMPLATE"
+        unzip -Z1 "$TEMPLATE" | grep -Fx 'assets/game.love'
+        unzip -Z1 "$TEMPLATE" | grep -Fx 'lib/arm64-v8a/liblove.so'
+        cp "$TEMPLATE" app/src/normal/assets/offline/embed-unsigned.apk
+        # Keep the original unsigned AAB only in the temporary CI directory:
+        # a later signed release bundle may reuse the Gradle output path.
+        BUNDLE=app/build/outputs/bundle/embedNoRecordRelease/app-embed-noRecord-release.aab
+        test -s "$BUNDLE"
+        cp "$BUNDLE" "$RUNNER_TEMP/embed-unsigned.aab"
+        # Remove the temporary embed placeholder from the source tree.
+        rm app/src/embed/assets/game.love
+    - name: Verify bundled template is present
+      run: test -s app/src/normal/assets/offline/embed-unsigned.apk
+    - name: Reject editor classes and resources in exported-game template
+      run: python3 tools/check_embed_template.py app/src/normal/assets/offline/embed-unsigned.apk
+    - name: Validate reconstructed AAB against real Gradle templates
+      shell: bash
+      run: |
+        set -euo pipefail
+        WORK="$RUNNER_TEMP/aab-template-validation"
+        mkdir -p "$WORK/classes"
+        APK=app/src/normal/assets/offline/embed-unsigned.apk
+        AAB="$RUNNER_TEMP/embed-unsigned.aab"
+        python3 tools/prepare_aab_template.py "$APK" "$AAB" "$WORK/overlay.zip"
+        javac --release 17 -d "$WORK/classes" \
+          app/src/normal/java/org/love2d/android/OfflineAabTemplate.java \
+          app/src/testOffline/java/org/love2d/android/OfflineAabTemplateCheck.java
+        java -cp "$WORK/classes" org.love2d.android.OfflineAabTemplateCheck \
+          "$APK" "$WORK/overlay.zip" "$WORK/reconstructed.aab"
+        python3 tools/check_reconstructed_aab.py "$AAB" "$WORK/reconstructed.aab"
+        # Pin a host-side validation tool; never ship it in CodeLove or games.
+        curl --fail --location --retry 3 --silent --show-error \
+          https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
+          --output "$WORK/bundletool.jar"
+        printf '%s  %s\n' 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29' \
+          "$WORK/bundletool.jar" | sha256sum --check
+        java -jar "$WORK/bundletool.jar" validate --bundle="$AAB"
+        java -jar "$WORK/bundletool.jar" validate --bundle="$WORK/reconstructed.aab"
+        du -h "$APK" "$AAB" "$WORK/overlay.zip" "$WORK/reconstructed.aab"
+    - name: Validate customized game AABs
+      shell: bash
+      run: |
+        set -euo pipefail
+        WORK="$RUNNER_TEMP/aab-template-validation"
+        APK=app/src/normal/assets/offline/embed-unsigned.apk
+        BASE=app/src/normal/java/org/love2d/android
+        javac --release 17 -d "$WORK/classes" \
+          "$BASE/OfflineAabTemplate.java" "$BASE/OfflineAabGame.java" \
+          "$BASE/OfflineAabManifest.java" "$BASE/OfflineApkIdentity.java" \
+          "$BASE/OfflineBinaryManifest.java" "$BASE/OfflineGameApk.java" \
+          "$BASE/OfflineApkIconResources.java" \
+          app/src/testOffline/java/org/love2d/android/OfflineAabGameCheck.java
+        python3 - <<'PY'
+        import base64
+        import os
+        from pathlib import Path
+        from zipfile import ZipFile
+        work = Path(os.environ["RUNNER_TEMP"]) / "aab-template-validation"
+        with ZipFile(work / "game.love", "w") as game:
+            game.writestr("main.lua", "function love.load() end")
+            game.writestr("data/test.txt", "bundle asset")
+            game.writestr("data/" + "á" * 40 + ".txt", "UTF-8 asset")
+        for filename, extra in (
+            ("collision.love", "runtime-licenses.txt"),
+            ("placeholder.love", "game.love"),
+            ("unsafe.love", "../outside.lua"),
+        ):
+            with ZipFile(work / filename, "w") as game:
+                game.writestr("main.lua", "function love.load() end")
+                game.writestr(extra, "invalid export")
+        with ZipFile(work / "missing-main.love", "w") as game:
+            game.writestr("data/test.txt", "missing entry point")
+        (work / "icon.png").write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII="))
+        PY
+        for kind in default custom; do
+          EXTRA=()
+          CHECK=()
+          if [ "$kind" = custom ]; then EXTRA=("$WORK/icon.png"); CHECK=(--icon); fi
+          java -cp "$WORK/classes" org.love2d.android.OfflineAabGameCheck \
+            "$APK" "$WORK/overlay.zip" "$WORK/game.love" "$WORK/$kind.aab" "${EXTRA[@]}"
+          java -jar "$WORK/bundletool.jar" validate --bundle="$WORK/$kind.aab"
+          java -jar "$WORK/bundletool.jar" dump manifest --bundle="$WORK/$kind.aab" > "$WORK/$kind.xml"
+          python3 tools/check_custom_aab.py "$RUNNER_TEMP/embed-unsigned.aab" \
+            "$WORK/$kind.aab" "$WORK/$kind.xml" "org.example.bundle$kind" "${CHECK[@]}"
+          if [ "$kind" = default ]; then
+            java -jar "$WORK/bundletool.jar" build-apks --bundle="$WORK/$kind.aab" \
+              --output="$WORK/$kind.apks" --mode=universal
+          fi
+        done
+        for invalid in collision placeholder unsafe missing-main; do
+          if java -cp "$WORK/classes" org.love2d.android.OfflineAabGameCheck \
+            "$APK" "$WORK/overlay.zip" "$WORK/$invalid.love" "$WORK/rejected.aab"; then
+            echo "::error::Invalid game accepted: $invalid"
+            exit 1
+          fi
+          test ! -s "$WORK/rejected.aab"
+          rm -f "$WORK/rejected.aab"
+        done
+    - name: Verify offline AAB signing with game-owned key
+      shell: bash
+      run: |
+        set -euo pipefail
+        WORK="$RUNNER_TEMP/aab-template-validation"
+        BASE=app/src/normal/java/org/love2d/android
+        mkdir -p "$WORK/bc"
+        for artifact in bcprov-jdk18on bcutil-jdk18on bcpkix-jdk18on; do
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://repo.maven.apache.org/maven2/org/bouncycastle/$artifact/1.86/$artifact-1.86.jar" \
+            -o "$WORK/bc/$artifact-1.86.jar"
+          unzip -tq "$WORK/bc/$artifact-1.86.jar" >/dev/null
+        done
+        javac --release 17 -cp "$WORK/bc/*" -d "$WORK/classes" \
+          "$BASE/OfflineAabSigner.java" "$BASE/GameSigningKeyStore.java" \
+          tools/OfflineAabSignerTest.java
+        java -cp "$WORK/classes:$WORK/bc/*" org.love2d.android.OfflineAabSignerTest \
+          "$WORK/custom.aab" "$WORK/signed.aab" "$WORK/test-game.p12"
+        jarsigner -verify "$WORK/signed.aab" | tee "$WORK/jar-verification.txt"
+        grep -F 'jar verified.' "$WORK/jar-verification.txt"
+        java -jar "$WORK/bundletool.jar" validate --bundle="$WORK/signed.aab"
+        # Derive a universal APK from the signed bundle using the disposable game key.
+        echo "Generating universal APK from signed AAB"
+        java -jar "$WORK/bundletool.jar" build-apks --bundle="$WORK/signed.aab" \
+          --output="$WORK/signed.apks" --mode=universal \
+          --ks="$WORK/test-game.p12" --ks-key-alias=game-key \
+          --ks-pass=pass:offline-aab-test-only-pass --key-pass=pass:offline-aab-test-only-pass
+        echo "Extracting universal APK"
+        unzip -p "$WORK/signed.apks" universal.apk > "$WORK/universal.apk"
+        test -s "$WORK/universal.apk"
+        echo "Locating Android SDK signature verifier"
+        APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+        test -x "$APKSIGNER"
+        echo "Verifying generated APK: $APKSIGNER"
+        "$APKSIGNER" verify --verbose --print-certs "$WORK/universal.apk"
+        APKSIG="$(dirname "$APKSIGNER")/lib/apksigner.jar"
+        test -s "$APKSIG"
+        echo "Comparing verified APK signer certificate with game PKCS12 certificate"
+        javac --release 17 -cp "$APKSIG" -d "$WORK/classes" tools/VerifyAabDerivedApk.java
+        java -cp "$WORK/classes:$APKSIG" org.love2d.android.VerifyAabDerivedApk \
+          "$WORK/universal.apk" "$WORK/test-game.p12"
+        echo "Checking derived APK assets and native libraries"
+        python3 - <<'PY'
+        import os
+        from pathlib import Path
+        from zipfile import ZipFile
+        work = Path(os.environ["RUNNER_TEMP"]) / "aab-template-validation"
+        # Android APK entry names use UTF-8, even when the ZIP EFS flag is unset.
+        with ZipFile(work / "universal.apk", metadata_encoding="utf-8") as apk:
+            assert apk.read("assets/main.lua") == b"function love.load() end"
+            unicode_asset = "assets/data/" + "á" * 40 + ".txt"
+            assert unicode_asset in apk.namelist(), (unicode_asset, [name for name in apk.namelist() if name.startswith("assets/data/")])
+            assert apk.read(unicode_asset) == b"UTF-8 asset"
+            assert apk.read("assets/runtime-licenses.txt").strip()
+            for abi in ("arm64-v8a", "armeabi-v7a", "x86_64"):
+                assert "lib/" + abi + "/liblove.so" in apk.namelist()
+        PY
+        rm "$WORK/test-game.p12"
+    - name: Validate real bundled binary manifest
+      run: |
+        java -cp "$RUNNER_TEMP/offline-manifest-classes" \
+          org.love2d.android.OfflineBinaryManifestCheck \
+          app/src/normal/assets/offline/embed-unsigned.apk
+    - name: Verify notices survive actual Java game export
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/notice-export-test"
+        javac --release 17 -d "$RUNNER_TEMP/notice-export-test" \
+          app/src/normal/java/org/love2d/android/OfflineGameApk.java \
+          app/src/normal/java/org/love2d/android/OfflineBinaryManifest.java \
+          app/src/normal/java/org/love2d/android/OfflineApkIdentity.java \
+          app/src/normal/java/org/love2d/android/OfflineApkIconResources.java \
+          tools/OfflineGameApkTest.java
+        python3 - <<'PY'
+        import os
+        from pathlib import Path
+        from zipfile import ZipFile
+        with ZipFile(Path(os.environ["RUNNER_TEMP"]) / "notice-export-test" / "sample.love", "w") as game:
+            game.writestr("main.lua", "function love.load() end")
+        PY
+        java -cp "$RUNNER_TEMP/notice-export-test" org.love2d.android.OfflineGameApkTest --repack-assets-identity-icon \
+          app/src/normal/assets/offline/embed-unsigned.apk \
+          "$RUNNER_TEMP/notice-export-test/sample.love" \
+          "$RUNNER_TEMP/notice-export-test/sample.apk" org.example.exportcheck 1.0.0 1
+        java -cp "$RUNNER_TEMP/notice-export-test" org.love2d.android.OfflineGameApkTest --repack-assets-identity \
+          app/src/normal/assets/offline/embed-unsigned.apk \
+          "$RUNNER_TEMP/notice-export-test/sample.love" \
+          "$RUNNER_TEMP/notice-export-test/default-icon.apk" org.example.defaulticon 1.0.0 1
+        rm "$RUNNER_TEMP/notice-export-test/default-icon.apk"
+        python3 - <<'PY'
+        import os
+        from pathlib import Path
+        from zipfile import ZipFile
+        with ZipFile("app/src/normal/assets/offline/embed-unsigned.apk") as template:
+            with ZipFile(Path(os.environ["RUNNER_TEMP"]) / "notice-export-test" / "sample.apk") as game:
+                for name in ("assets/runtime-licenses.txt", "assets/native-license-notices.txt",
+                             "assets/jvm-dependency-notices.txt", "assets/ndk-runtime-notice.txt",
+                             "assets/runtime-own-license.txt", "assets/love-upstream-notices.txt",
+                             "assets/kotlin-third-party-notices.txt", "assets/jvm-source-notices.txt", "META-INF/CODELOVE-SOURCE.txt"):
+                    assert template.read(name) == game.read(name), name
+                assert "assets/codelove-licenses.txt" not in game.namelist()
+                assert "assets/codelove-own-license.txt" not in game.namelist()
+                assert game.read("assets/main.lua") == b"function love.load() end"
+        print("Runtime notices and source revision preserved by the production Java exporter")
+        PY
+    - name: Package verified AAB overlay in editor
+      run: cp "$RUNNER_TEMP/aab-template-validation/overlay.zip" app/src/normal/assets/offline/embed-aab-overlay.zip
+    - name: Build Normal Flavor
+      env:
+        CODELOVE_RELEASE_STORE_FILE: ${{ runner.temp }}/codelove-release.jks
+        CODELOVE_RELEASE_STORE_PASSWORD: ${{ secrets.CODELOVE_KEYSTORE_PASSWORD }}
+        CODELOVE_RELEASE_KEY_ALIAS: ${{ secrets.CODELOVE_KEY_ALIAS }}
+        CODELOVE_RELEASE_KEY_PASSWORD: ${{ secrets.CODELOVE_KEY_PASSWORD }}
+      run: bash ./gradlew assembleNormalRecordRelease
+    - name: Verify license assets in packaged CodeLove APK
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - "Release" <<'PY'
+        from io import BytesIO
+        from pathlib import Path
+        from zipfile import ZipFile
+        import sys
+
+        variant = sys.argv[1].lower()
+        apk = Path(f"app/build/outputs/apk/normalRecord/{variant}/app-normal-record-{variant}.apk")
+        editor = Path("app/src/normal/assets/codelove-licenses.txt").read_bytes()
+        native = Path("app/src/main/assets/native-license-notices.txt").read_bytes()
+        assert native.strip(), "Native notices are empty"
+        ndk_notice = Path("app/src/main/assets/ndk-runtime-notice.txt").read_bytes()
+        runtime = Path("app/src/embed/assets/runtime-licenses.txt").read_bytes()
+        revision = Path("app/src/main/resources/META-INF/CODELOVE-SOURCE.txt").read_bytes()
+        editor_jvm = Path("app/src/normal/assets/jvm-dependency-notices.txt").read_bytes()
+        runtime_jvm = Path("app/src/embed/assets/jvm-dependency-notices.txt").read_bytes()
+        assert editor_jvm.strip() and runtime_jvm.strip() and editor_jvm != runtime_jvm
+        with ZipFile(apk) as normal:
+            overlay = Path("app/src/normal/assets/offline/embed-aab-overlay.zip")
+            assert normal.read("assets/offline/embed-aab-overlay.zip") == overlay.read_bytes(), "AAB overlay missing or altered"
+            with ZipFile(BytesIO(normal.read("assets/offline/embed-aab-overlay.zip"))) as bundle_overlay:
+                assert "CODELOVE_NATIVE_LIBRARIES.tsv" in bundle_overlay.namelist()
+                assert bundle_overlay.read("base/root/META-INF/CODELOVE-SOURCE.txt") == revision
+                assert not any(n.startswith("base/lib/") for n in bundle_overlay.namelist())
+                assert bundle_overlay.read("base/assets/runtime-licenses.txt") == runtime
+            assert normal.read("META-INF/CODELOVE-SOURCE.txt") == revision, "Editor source revision missing"
+            assert normal.read("assets/codelove-licenses.txt") == editor, "Editor license asset differs from source"
+            assert normal.read("assets/native-license-notices.txt") == native, "Native notices missing or changed in editor"
+            assert normal.read("assets/ndk-runtime-notice.txt") == ndk_notice, "NDK notice missing or changed in editor"
+            assert normal.read("assets/jvm-dependency-notices.txt") == editor_jvm, "JVM editor notices missing or changed"
+            with ZipFile(BytesIO(normal.read("assets/offline/embed-unsigned.apk"))) as embed:
+                assert embed.read("META-INF/CODELOVE-SOURCE.txt") == revision, "Runtime source revision missing"
+                assert embed.read("assets/runtime-licenses.txt") == runtime, "Runtime license asset differs from source"
+                assert embed.read("assets/native-license-notices.txt") == native, "Native notices missing or changed in runtime"
+                assert embed.read("assets/ndk-runtime-notice.txt") == ndk_notice, "NDK notice missing or changed in runtime"
+                assert embed.read("assets/jvm-dependency-notices.txt") == runtime_jvm, "JVM runtime notices missing or changed"
+                assert "assets/codelove-licenses.txt" not in embed.namelist(), "Editor notices leaked into runtime"
+        shared = ("runtime-own-license.txt", "love-upstream-notices.txt", "jvm-source-notices.txt")
+        assert Path("app/src/main/assets/runtime-own-license.txt").read_bytes() == Path("LICENSE-runtime.txt").read_bytes()
+        assert Path("app/src/normal/assets/codelove-own-license.txt").read_bytes() == Path("LICENSE").read_bytes()
+        upstream = Path("app/src/main/assets/love-upstream-notices.txt").read_bytes()
+        for relative in ("license.txt", "src/libraries/enet/libenet/LICENSE", "src/libraries/luahttps/license.txt"):
+            assert (Path("app/src/main/cpp/love") / relative).read_bytes() in upstream, relative
+        with ZipFile(apk) as normal:
+            with ZipFile(BytesIO(normal.read("assets/offline/embed-unsigned.apk"))) as embed:
+                for name in shared:
+                    expected = (Path("app/src/main/assets") / name).read_bytes()
+                    assert normal.read("assets/" + name) == embed.read("assets/" + name) == expected, name
+                assert normal.read("assets/codelove-own-license.txt") == Path("LICENSE").read_bytes()
+                assert "assets/codelove-own-license.txt" not in embed.namelist()
+                for flavor, archive in (("normal", normal), ("embed", embed)):
+                    expected = (Path("app/src") / flavor / "assets/kotlin-third-party-notices.txt").read_bytes()
+                    assert archive.read("assets/kotlin-third-party-notices.txt") == expected
+        print("Packaged editor and embedded runtime license assets verified")
+        PY
+    - name: Collect runtime dependency reports
+      if: ${{ inputs.mode == 'release' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/dependency-audit"
+        for configuration in normalRecordReleaseRuntimeClasspath normalNoRecordReleaseRuntimeClasspath embedRecordReleaseRuntimeClasspath embedNoRecordReleaseRuntimeClasspath; do
+          bash ./gradlew :app:dependencies --configuration "$configuration" --console=plain > "$RUNNER_TEMP/dependency-audit/$configuration.txt"
+          if grep -Eq ' FAILED($|[[:space:]])' "$RUNNER_TEMP/dependency-audit/$configuration.txt"; then
+            cat "$RUNNER_TEMP/dependency-audit/$configuration.txt"
+            exit 1
+          fi
+        done
+    - name: Collect original dependency notices and native source revisions
+      if: ${{ inputs.mode == 'release' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        export CODELOVE_AUDIT_DIR="$RUNNER_TEMP/dependency-audit"
+        bash ./gradlew -I tools/dependency-audit.init.gradle :app:collectAuditArtifacts --console=plain
+        python3 tools/collect_dependency_notices.py "$CODELOVE_AUDIT_DIR"
+        python3 tools/check_jvm_notices.py "$CODELOVE_AUDIT_DIR"
+        git submodule status --recursive > "$CODELOVE_AUDIT_DIR/native-source-revisions.txt"
+        python3 - <<'PY'
+        import os
+        from pathlib import Path
+        from zipfile import ZipFile
+        from io import BytesIO
+        root = Path(os.environ["CODELOVE_AUDIT_DIR"])
+        path = Path("app/build/outputs/apk/normalRecord/release/app-normal-record-release.apk")
+        with ZipFile(path) as editor:
+            with ZipFile(BytesIO(editor.read("assets/offline/embed-unsigned.apk"))) as runtime:
+                for label, archive in (("editor", editor), ("runtime", runtime)):
+                    libs = sorted(n for n in archive.namelist() if n.startswith("lib/") and n.endswith(".so"))
+                    assert libs, label
+                    (root / (label + "-native-libraries.txt")).write_text("\n".join(libs) + "\n")
+        PY
+    - name: Prepare candidate corresponding-source archive
+      if: ${{ inputs.mode == 'release' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/source-candidate"
+        git clone --depth 1 --branch 0.24.7 https://github.com/Rosemoe/sora-editor.git "$RUNNER_TEMP/sora-source"
+        # Sora uses an SSH submodule URL; fetch public sources over HTTPS without credentials.
+        git -C "$RUNNER_TEMP/sora-source" -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive
+        python3 tools/package_source_candidate.py "$RUNNER_TEMP/source-candidate" "$RUNNER_TEMP/sora-source"
+    - name: Verify candidate source archive can rebuild without checkout
+      if: ${{ inputs.mode == 'release' }}
+      shell: bash
+      run: bash tools/rebuild_source_candidate.sh "$RUNNER_TEMP/source-candidate" "$RUNNER_TEMP/source-rebuild"
+    - name: Artifact (Corresponding source candidate)
+      if: ${{ inputs.mode == 'release' }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: codelove-source-candidate
+        path: ${{ runner.temp }}/source-candidate
+        if-no-files-found: error
+        compression-level: 0
+    - name: Verify modified LGPL libraries from extracted source
+      if: ${{ inputs.mode == 'release' }}
+      shell: bash
+      run: bash tools/test_lgpl_relink.sh "$RUNNER_TEMP/source-rebuild" "$RUNNER_TEMP/relink-test"
+    - name: Artifact (Modified LGPL test APK)
+      if: ${{ inputs.mode == 'release' }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: codelove-lgpl-relink-test
+        path: ${{ runner.temp }}/relink-test/CodeLove-relink-test.apk
+        if-no-files-found: error
+    - name: Collect installed NDK copyright and notice candidates
+      if: ${{ inputs.mode == 'release' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        NDK="$ANDROID_HOME/ndk/27.3.13750724"
+        test -d "$NDK"
+        python3 tools/collect_ndk_notices.py "$NDK" "$RUNNER_TEMP/dependency-audit"
+    - name: Artifact (Dependency audit reports)
+      if: ${{ inputs.mode == 'release' }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: dependency-audit-reports
+        path: ${{ runner.temp }}/dependency-audit
+        if-no-files-found: error
+    - name: Verify signed CodeLove release APK
+      shell: bash
+      run: |
+        set -euo pipefail
+        APK=app/build/outputs/apk/normalRecord/release/app-normal-record-release.apk
+        test -s "$APK"
+        APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+        test -x "$APKSIGNER"
+        "$APKSIGNER" verify --verbose "$APK"
+    - name: Build Release-specific Binaries
+      if: ${{ inputs.mode == 'release' && inputs.build_aab }}
+      env:
+        CODELOVE_RELEASE_STORE_FILE: ${{ runner.temp }}/codelove-release.jks
+        CODELOVE_RELEASE_STORE_PASSWORD: ${{ secrets.CODELOVE_KEYSTORE_PASSWORD }}
+        CODELOVE_RELEASE_KEY_ALIAS: ${{ secrets.CODELOVE_KEY_ALIAS }}
+        CODELOVE_RELEASE_KEY_PASSWORD: ${{ secrets.CODELOVE_KEY_PASSWORD }}
+      run: bash ./gradlew bundleNormalNoRecordRelease bundleEmbedRecordRelease bundleEmbedNoRecordRelease
+    - name: Artifact (Normal signed APK)
+      uses: actions/upload-artifact@v6
+      with:
+        name: love-android.apk
+        path: app/build/outputs/apk/normalRecord/release/app-normal-record-release.apk
+    - name: Artifact (Normal AAB w/o recording)
+      if: ${{ inputs.mode == 'release' && inputs.build_aab }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: love-android-ps.aab
+        path: app/build/outputs/bundle/normalNoRecordRelease/app-normal-noRecord-release.aab
+    - name: Artifact (Embed AAB)
+      if: ${{ inputs.mode == 'release' && inputs.build_aab }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: love-android-embed-record.aab
+        path: app/build/outputs/bundle/embedRecordRelease/app-embed-record-release.aab
+    - name: Artifact (Embed AAB w/o recording)
+      if: ${{ inputs.mode == 'release' && inputs.build_aab }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: love-android-embed.aab
+        path: app/build/outputs/bundle/embedNoRecordRelease/app-embed-noRecord-release.aab
+    - name: Artifact (Debug symbols)
+      if: ${{ inputs.mode == 'release' }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: love-android-unstripped-debugsyms-Release
+        path: app/build/intermediates/cxx
