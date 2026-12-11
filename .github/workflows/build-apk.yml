@@ -12,6 +12,10 @@ on:
         required: false
         default: ''
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -88,12 +92,13 @@ jobs:
           '-Papp.name=Horizons-Lite Offline Template' \
           '-Papp.application_id=com.kesurage.horizonslite.offlinetemplate' \
           '-Papp.version_name=1.0.0' '-Papp.version_code=1'
-        TEMPLATE=app/build/outputs/apk/embedNoRecord/release/app-embed-noRecord-release-unsigned.apk
+        # signing env is set job-wide, so the template APK is signed (no -unsigned suffix)
+        TEMPLATE=$(find app/build/outputs/apk/embedNoRecord/release -name '*embed-noRecord-release*.apk' | head -1)
         test -s "$TEMPLATE"
         unzip -Z1 "$TEMPLATE" | grep -Fx 'assets/game.love'
         unzip -Z1 "$TEMPLATE" | grep -Fx 'lib/arm64-v8a/liblove.so'
         cp "$TEMPLATE" app/src/normal/assets/offline/embed-unsigned.apk
-        BUNDLE=app/build/outputs/bundle/embedNoRecordRelease/app-embed-noRecord-release.aab
+        BUNDLE=$(find app/build/outputs/bundle/embedNoRecordRelease -name '*.aab' | head -1)
         test -s "$BUNDLE"
         cp "$BUNDLE" "$RUNNER_TEMP/embed-unsigned.aab"
         rm app/src/embed/assets/game.love
