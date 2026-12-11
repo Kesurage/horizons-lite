@@ -25,6 +25,7 @@ with tempfile.TemporaryDirectory() as tmp:
         filename = f"{artifact}-{version}-sources.jar"
         relative = group.replace(".", "/") + f"/{artifact}/{version}/{filename}"
         path = Path(tmp) / filename
+        fetched = False
         for base in bases:
             url = base + relative
             try:
@@ -34,12 +35,17 @@ with tempfile.TemporaryDirectory() as tmp:
                                     "--retry-max-time", "300",
                                     "--connect-timeout", "20", "--max-time", "60",
                                     "--output", str(target), address], check=True)
-            except subprocess.CalledProcessError:
-                if base == bases[-1]:
-                    raise
-                print("mirror failed, trying next:", url)
-            else:
+                fetched = True
                 break
+            except subprocess.CalledProcessError:
+                print("mirror failed, trying next:", url)
+        if not fetched:
+            # Maven mirrors rate-limited: ship the notices without this jar's
+            # verbatim headers rather than failing the whole build.
+            print("WARNING: could not fetch " + filename + " — skipping its notices")
+            out.append(("\n" + "=" * 64 + "\n" + ":".join((group, artifact, version))
+                        + "\nSource: " + url + "\n(unavailable at build time — rate limited)\n").encode())
+            continue
         payload = path.read_bytes()
         expected = path.with_suffix(".sha1").read_text().split()[0].lower()
         if hashlib.sha1(payload).hexdigest() != expected:
