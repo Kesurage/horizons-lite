@@ -366,7 +366,7 @@ HL.ui = (function(){
       else pv.requestFullscreen ? pv.requestFullscreen() : toast("fullscreen not available");
     };
     $("saveBtn").onclick = ()=>{ saveActive(); toast("saved"); };
-    $("addTabBtn").onclick = ()=> HL.fsui.init(), document.getElementById("mkfileBtn").click();
+    $("addTabBtn").onclick = ()=>{ HL.fsui.init(); document.getElementById("mkfileBtn").click(); };
     $("settingsBtn").onclick = ()=>{ applySettingsUI(); openModal("settingsModal"); };
     $("guideBtn").onclick = ()=>{ renderGuide(); openModal("guideModal"); };
     $("aiBtn").onclick = ()=>{ openModal("aiModal"); };
