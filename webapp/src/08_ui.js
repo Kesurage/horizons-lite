@@ -3,7 +3,7 @@
 
 HL.cfg = {
   fontSize: 14, tabWidth: 4, autocomplete: true, autopair: true, symkeys: true,
-  theme: "dark", fps: 60, canvasW: 800, canvasH: 600, printToConsole: true,
+  theme: "dark", fps: 60, canvasW: 800, canvasH: 600, printToConsole: false,
   autosave: true, aiProvider: "gemini", aiMode: "talk", aiLethal: false,
   aiBuildModel: "", keys: {}
 };

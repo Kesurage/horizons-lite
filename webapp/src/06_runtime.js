@@ -14,6 +14,7 @@ HL.runtime = (function(){
   let dtAcc = 0, fps = 0, fpsT = 0, fpsN = 0;
   const canvas = document.getElementById("game");
   let ctx = canvas.getContext("2d");
+  let screenCtx = ctx;
 
   // ---------- helpers ----------
   const state = {
@@ -76,6 +77,7 @@ HL.runtime = (function(){
     canvas.width = W; canvas.height = H;
     state.images = {}; state.fonts = {};
     ctx = canvas.getContext("2d");
+    screenCtx = ctx;
     ctx.setTransform(1,0,0,1,0,0);
 
     // load main.lua
@@ -332,6 +334,28 @@ HL.runtime = (function(){
         lua.lua_pushnumber(L, img.naturalHeight||64); lua.lua_setfield(L,-2,to_luastring("h"));
         return 1;
       },
+      "newCanvas": (L)=>{
+        const w = Math.max(1, lua.lua_tonumber(L,1)||64), h = Math.max(1, lua.lua_tonumber(L,2)||64);
+        const el = document.createElement("canvas");
+        el.width = w; el.height = h;
+        lua.lua_createtable(L, 0, 4);
+        lua.lua_pushlightuserdata(L, el); lua.lua_setfield(L, -2, to_luastring("__img"));
+        lua.lua_pushlightuserdata(L, el.getContext("2d")); lua.lua_setfield(L, -2, to_luastring("__ctx"));
+        lua.lua_pushnumber(L, w); lua.lua_setfield(L,-2,to_luastring("w"));
+        lua.lua_pushnumber(L, h); lua.lua_setfield(L,-2,to_luastring("h"));
+        return 1;
+      },
+      "setCanvas": (L)=>{
+        if (lua.lua_istable(L, 1)){
+          lua.lua_getfield(L, 1, to_luastring("__ctx"));
+          const c = lua.lua_touserdata(L, -1);
+          lua.lua_pop(L, 1);
+          if (c) ctx = c;
+        } else {
+          ctx = screenCtx;
+        }
+        return 0;
+      },
       "draw": (L)=>{
         const img = imageFromArg(L, 1);
         const x = lua.lua_tonumber(L,2)||0, y = lua.lua_tonumber(L,3)||0;
@@ -339,12 +363,13 @@ HL.runtime = (function(){
         const sx = lua.lua_isnumber(L,5) ? lua.lua_tonumber(L,5) : 1;
         const sy = lua.lua_isnumber(L,6) ? lua.lua_tonumber(L,6) : (lua.lua_isnumber(L,5) ? lua.lua_tonumber(L,5) : 1);
         const ox = lua.lua_tonumber(L,7)||0, oy = lua.lua_tonumber(L,8)||0;
-        if (img && img.complete && img.naturalWidth){
+        if (img && (img.complete === undefined || img.complete) && (img.naturalWidth || img.width)){
+          const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
           ctx.save();
           ctx.translate(x, y); ctx.rotate(r);
-          ctx.drawImage(img, -(ox*sx), -(oy*sy), img.naturalWidth*sx, img.naturalHeight*sy);
+          ctx.drawImage(img, -(ox*sx), -(oy*sy), w*sx, h*sy);
           ctx.restore();
-        } else {
+        } else if (img){
           // placeholder box
           ctx.save();
           ctx.strokeStyle = cssColor(state.color);
@@ -607,6 +632,38 @@ HL.runtime = (function(){
     lua.lua_setfield(L, -2, to_luastring("getVersion"));
     // love.run marker so games that define their own love.run still work minimally
     lua.lua_setglobal(L, to_luastring("love"));
+
+    // ---- require() over the virtual filesystem (multi-file projects) ----
+    pushJSFunction(L, ()=>{
+      const path = to_jsstring(lua.lua_tostring(L,1) || luastring_of(""));
+      const content = HL.fs.read(path);
+      if (content === undefined){ lua.lua_pushnil(L); } else { lua.lua_pushstring(L, to_luastring(content)); }
+      return 1;
+    });
+    lua.lua_setglobal(L, to_luastring("__hz_readfile"));
+    lauxlib.luaL_dostring(L, to_luastring(`
+do
+  local __read = __hz_readfile
+  local function findsrc(name)
+    local path = name:gsub("%.", "/")
+    return __read(path .. ".lua") or __read(path .. "/init.lua")
+  end
+  function require(name)
+    if type(name) ~= "string" then error("require expects a string") end
+    local cached = package.loaded[name]
+    if cached ~= nil then return cached end
+    local src = findsrc(name)
+    if not src then error("module '" .. tostring(name) .. "' not found in project") end
+    local chunk, err = (loadstring or load)(src, "@" .. name)
+    if not chunk then error("cannot load module '" .. name .. "': " .. tostring(err)) end
+    local ok, result = pcall(chunk)
+    if not ok then error("error running module '" .. name .. "': " .. tostring(result)) end
+    if result == nil then result = true end
+    package.loaded[name] = result
+    return result
+end
+end
+`));
   }
 
   // helpers to create module tables
@@ -629,8 +686,10 @@ HL.runtime = (function(){
 
   // drawing helpers
   function drawShape(mode, begin, pathFn){
+    // The transform stack (push/translate/rotate/scale) is applied to the
+    // context immediately by those calls, so shapes just use the current
+    // transform — matching real LÖVE matrix behavior.
     ctx.save();
-    applyTransform();
     begin();
     pathFn();
     if (mode === "fill"){ ctx.fillStyle = cssColor(state.color); ctx.fill(); }
@@ -813,12 +872,12 @@ HL.runtime = (function(){
     callIfExists("wheelmoved", 2);
   }, {passive:false});
 
-  // global key fallback when canvas not focused
+  // global key fallback when the canvas is not focused (non-bubbling
+  // synthetic event, otherwise the window handler re-dispatches forever)
   window.addEventListener("keydown", (e)=>{
-    if (HL.cfg && L && running && document.activeElement !== canvas && !e.target.closest("input,textarea,select")){
+    if (HL.cfg && L && running && e.target !== canvas && document.activeElement !== canvas && !e.target.closest("input,textarea,select")){
       input.keys[normKey(e.key)] = true;
-      // route to game
-      canvas.dispatchEvent(new KeyboardEvent("keydown", e));
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, repeat: e.repeat }));
     }
   });
   window.addEventListener("keyup", (e)=>{
