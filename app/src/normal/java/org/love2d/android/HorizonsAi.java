@@ -95,8 +95,6 @@ final class HorizonsAi {
     private static String mode = "talk";
     private static final List<String[]> history = new ArrayList<>(); // {role, content}
 
-    private HorizonsAi() {}
-
     // ---------------------------------------------------------------- sheet
     static Dialog show(Activity a, Host h) {
         activity = a;
