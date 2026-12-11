@@ -12,7 +12,11 @@ coordinates = (
     ("com.google.guava", "listenablefuture", "1.0"),
     ("org.jetbrains", "annotations", "13.0"),
 )
-bases = ("https://repo.maven.apache.org/maven2/", "https://repo1.maven.org/maven2/")
+bases = ("https://repo.maven.apache.org/maven2/",
+         "https://repo1.maven.org/maven2/",
+         "https://maven-central.storage-download.googleapis.com/maven2/",
+         "https://repo1.maven.org/maven2/",
+         "https://repo.maven.apache.org/maven2/")
 out = [b"Supplemental source copyright and license notices\n"
        b"Original headers and notice files from the exact Maven Central source artifacts.\n"
        b"The Apache 2.0 license text is in jvm-dependency-notices.txt.\n"]
@@ -26,12 +30,14 @@ with tempfile.TemporaryDirectory() as tmp:
             try:
                 for address, target in ((url, path), (url + ".sha1", path.with_suffix(".sha1"))):
                     subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
-                                    "--retry", "2", "--retry-max-time", "90",
+                                    "--retry", "6", "--retry-delay", "20", "--retry-all-errors",
+                                    "--retry-max-time", "300",
                                     "--connect-timeout", "20", "--max-time", "60",
                                     "--output", str(target), address], check=True)
             except subprocess.CalledProcessError:
                 if base == bases[-1]:
                     raise
+                print("mirror failed, trying next:", url)
             else:
                 break
         payload = path.read_bytes()
