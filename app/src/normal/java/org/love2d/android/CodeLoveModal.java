@@ -290,7 +290,7 @@ final class CodeLoveModal {
             android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
                 activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("CodeLove", detail));
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Horizons-Lite", detail));
                 // Android 13+ already provides clipboard confirmation.
                 if (android.os.Build.VERSION.SDK_INT < 33) {
                     CodeLoveNotice.success(activity, R.string.cl_export_error_copied);

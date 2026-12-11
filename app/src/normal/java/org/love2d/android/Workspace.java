@@ -668,7 +668,7 @@ public final class Workspace {
         content.setBackground(box(COLOR_PANEL, 18, false));
 
         TextView brand = new TextView(activity);
-        brand.setText("CODELOVE");
+        brand.setText("HORIZONS-LITE");
         brand.setTextColor(COLOR_FOLDER);
         brand.setTextSize(11);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
@@ -992,7 +992,7 @@ public final class Workspace {
         content.setBackground(box(COLOR_PANEL, 18, false));
 
         TextView brand = new TextView(activity);
-        brand.setText("CODELOVE");
+        brand.setText("HORIZONS-LITE");
         brand.setTextColor(COLOR_FOLDER);
         brand.setTextSize(11);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1090,7 +1090,7 @@ public final class Workspace {
         content.setBackground(box(COLOR_PANEL, 18, false));
 
         TextView brand = new TextView(activity);
-        brand.setText("CODELOVE");
+        brand.setText("HORIZONS-LITE");
         brand.setTextColor(COLOR_FOLDER);
         brand.setTextSize(11);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1199,7 +1199,7 @@ public final class Workspace {
         header.setPadding(dp(20), dp(18), dp(20), dp(8));
 
         TextView brand = new TextView(activity);
-        brand.setText("CODELOVE");
+        brand.setText("HORIZONS-LITE");
         brand.setTextColor(COLOR_FOLDER);
         brand.setTextSize(11);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1390,7 +1390,7 @@ public final class Workspace {
         content.setBackground(box(COLOR_PANEL, 18, false));
 
         TextView brand = new TextView(activity);
-        brand.setText("CODELOVE");
+        brand.setText("HORIZONS-LITE");
         brand.setTextColor(COLOR_FOLDER);
         brand.setTextSize(11);
         brand.setTypeface(Typeface.DEFAULT_BOLD);

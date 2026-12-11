@@ -11,8 +11,8 @@
     <string name="cl_theme_dark">Dark</string>
     <string name="cl_theme_light">Light</string>
     <string name="cl_theme_auto_desc">Follow Android appearance</string>
-    <string name="cl_theme_dark_desc">CodeLove dark appearance</string>
-    <string name="cl_theme_light_desc">CodeLove light appearance</string>
+    <string name="cl_theme_dark_desc">Horizons-Lite dark appearance</string>
+    <string name="cl_theme_light_desc">Horizons-Lite light appearance</string>
     <string name="cl_language">Language</string>
     <string name="cl_language_status">Language: %1$s</string>
     <string name="cl_language_auto_android">Automatic (Android)</string>
@@ -28,7 +28,7 @@
     <string name="cl_save_tabs_language">Save changes in every tab before changing the language.</string>
     <string name="cl_orientation">Screen orientation</string>
     <string name="cl_orientation_desc">Choose portrait or landscape</string>
-    <string name="cl_about">About CodeLove</string>
+    <string name="cl_about">About Horizons-Lite</string>
     <string name="cl_about_desc">Credits, information and licenses</string>
     <string name="cl_cancel">Cancel</string>
     <string name="cl_orientation_explanation">Choose the layout that best fits your screen.</string>
@@ -40,15 +40,21 @@
     <string name="cl_licenses">Licenses</string>
     <string name="cl_acknowledgements">Acknowledgements</string>
     <string name="cl_developed_by">Developed by %1$s</string>
-    <string name="cl_credits_full">CodeLove is a modified fork of LÖVE for Android, bringing a complete workspace into a single app: folders and files, code editor, game runtime and console.\n\nThe engine that runs games is LÖVE (love2d.org), a free framework for 2D games maintained by the LOVE Development Team and many contributors. CodeLove exists thanks to their work. Thank you!\n\nCodeLove is a modified version and not the original LÖVE. It is not affiliated with or endorsed by the LÖVE project.\n\nLÖVE is distributed under the zlib license. The app also uses other free libraries, each with its own license. Tap \"Licenses\" to read the notices.</string>
+    <string name="cl_credits_full">Horizons-Lite is a continuation of CodeLove (GPL-3.0), a native Lua and LöVE development environment for Android, bringing a complete workspace into a single app: folders and files, code editor, game runtime and console, an AI assistant and a game framework.
+
+The engine that runs games is LöVE (love2d.org), a free framework for 2D games maintained by the LOVE Development Team and many contributors. Horizons-Lite exists thanks to their work and to the CodeLove authors. Thank you!
+
+Horizons-Lite is a modified version and not the original LöVE. It is not affiliated with or endorsed by the LöVE project or Defold.
+
+LöVE is distributed under the zlib license. The app also uses other free libraries, each with its own license. Tap \"Licenses\" to read the notices.</string>
     <string name="cl_license_fallback">The license file (%1$s) was not found in this app.\n\nLÖVE license: zlib. Copyright (c) 2006-2024 LOVE Development Team. See love2d.org.</string>
     <string name="cl_move_panel">Move panel to the other side</string>
-    <string name="cl_save_codelove">Save changes in CodeLove</string>
+    <string name="cl_save_codelove">Save changes in Horizons-Lite</string>
     <string name="cl_open_files">Open folders and files</string>
     <string name="cl_empty_open">No file open</string>
     <string name="cl_empty_hint">Tap ☰ to browse folders and open a file.</string>
     <string name="cl_close_file">Close %1$s</string>
-    <string name="cl_file_changed_title">File modified outside CodeLove</string>
+    <string name="cl_file_changed_title">File modified outside Horizons-Lite</string>
     <string name="cl_file_changed_message">This file has been modified elsewhere since you opened it. Saving now will overwrite those external changes with the text in this editor.</string>
     <string name="cl_overwrite">Overwrite</string>
     <string name="cl_save_before_switch">Save this file before switching or closing it.</string>
@@ -110,8 +116,8 @@
     <string name="cl_saf_persist">Android could not save permanent access to this folder.</string>
     <string name="cl_saf_persist_verify">Android did not confirm permanent access to this folder.</string>
     <string name="cl_saf_register_save">Access was granted, but the project registration could not be saved.</string>
-    <string name="cl_saf_register_failure">Could not register this folder in CodeLove.</string>
-    <string name="cl_back_to_codelove">Back to CodeLove</string>
+    <string name="cl_saf_register_failure">Could not register this folder in Horizons-Lite.</string>
+    <string name="cl_back_to_codelove">Back to Horizons-Lite</string>
     <string name="cl_fileops_enter">Enter a name.</string>
     <string name="cl_fileops_disallowed">This name is not allowed.</string>
     <string name="cl_fileops_ending">The name cannot end with a dot or a space.</string>
@@ -166,14 +172,14 @@
     <string name="cl_locale_sign_7">Save a backup of the key</string>
     <string name="cl_locale_sign_8">Recover a key from an existing backup</string>
     <string name="cl_locale_sign_9">Create signing key</string>
-    <string name="cl_locale_sign_10">Save a copy of the key outside CodeLove. You will need the file and password to recover the game identity.</string>
+    <string name="cl_locale_sign_10">Save a copy of the key outside Horizons-Lite. You will need the file and password to recover the game identity.</string>
     <string name="cl_locale_sign_11">Restore is only allowed when this game has no key. The backup must match the identity used in previous versions.</string>
     <string name="cl_locale_sign_12">⚠  Before continuing</string>
     <string name="cl_locale_sign_13">Key password</string>
     <string name="cl_locale_sign_14">At least 12 characters</string>
     <string name="cl_locale_sign_15">Enter password</string>
     <string name="cl_locale_sign_16">Use a strong, unique password, preferably at least 16 characters.</string>
-    <string name="cl_locale_sign_17">CodeLove does not store the password.</string>
+    <string name="cl_locale_sign_17">Horizons-Lite does not store the password.</string>
     <string name="cl_locale_sign_18">Confirm password</string>
     <string name="cl_locale_sign_19">Enter password again</string>
     <string name="cl_locale_sign_20">These fields are optional. Entered data will be public in the APK certificate. Avoid sensitive personal information.</string>
@@ -209,10 +215,10 @@
     <string name="cl_locale_sign_50">Could not save the APK.</string>
     <string name="cl_locale_sign_51">Signing key password</string>
     <string name="cl_locale_sign_52">Enter the key password.</string>
-    <string name="cl_locale_sign_53">The key is associated with %1$s. Keep the .p12 backup and password: without them you cannot update a published game after losing CodeLove data.</string>
+    <string name="cl_locale_sign_53">The key is associated with %1$s. Keep the .p12 backup and password: without them you cannot update a published game after losing Horizons-Lite data.</string>
     <string name="cl_locale_sign_54">This key will be the digital identity of %1$s and will be required to publish game updates.</string>
     <string name="cl_locale_sign_55">After distributing a game, keep its signing key. Losing it may prevent updates to the same app.</string>
-    <string name="cl_locale_sign_56">ⓘ  After creating the key, save a .p12 backup outside CodeLove and keep the password separately. Uninstalling the app deletes the local key.</string>
+    <string name="cl_locale_sign_56">ⓘ  After creating the key, save a .p12 backup outside Horizons-Lite and keep the password separately. Uninstalling the app deletes the local key.</string>
     <string name="cl_locale_sign_57">The key was created. Back up the .p12 now and keep the password safe. Without both, future updates may be impossible.</string>
     <string name="cl_locale_sign_58">Incorrect password or invalid key. No backup file was created.</string>
     <string name="cl_locale_sign_59">Certificate information (optional)</string>
@@ -228,7 +234,7 @@
     <string name="cl_license_kotlin">Kotlin third-party</string>
     <string name="cl_resize_panel">Resize file and editor panels</string>
     <string name="cl_love_open_title">Run LOVE game</string>
-    <string name="cl_love_open_confirm">Run this LOVE archive? Only run games from sources you trust. The game will have access to the permissions granted to CodeLove.</string>
+    <string name="cl_love_open_confirm">Run this LOVE archive? Only run games from sources you trust. The game will have access to the permissions granted to Horizons-Lite.</string>
     <string name="cl_love_open_run">Run</string>
     <string name="cl_love_open_preparing">Preparing LOVE game...</string>
     <string name="cl_love_open_busy">A LOVE game is already being prepared.</string>
@@ -238,14 +244,14 @@
     <string name="cl_love_import_destination">Choose a destination folder. A new project folder named %1$s will be created. Existing projects and the original archive will not be overwritten.</string>
     <string name="cl_love_import_choose">Choose folder</string>
     <string name="cl_love_import_invalid_name">Select a valid .love file with a supported filename.</string>
-    <string name="cl_love_import_working">Validating and extracting the archive. Do not close CodeLove.</string>
+    <string name="cl_love_import_working">Validating and extracting the archive. Do not close Horizons-Lite.</string>
     <string name="cl_love_import_exists">A file or folder with this project name already exists. Choose another destination.</string>
     <string name="cl_love_import_failed">Could not import the archive. Use a valid .love with main.lua at the root, safe paths, and up to 512 MiB of compressed and extracted data.</string>
     <string name="cl_love_import_cleanup_failed">Import failed and the provider could not remove the new incomplete folder. Check the selected destination before trying again.</string>
     <string name="cl_love_import_saved_only">Files were extracted, but the project could not be opened automatically. Select the imported folder manually.</string>
     <string name="cl_love_import_done">Project imported successfully.</string>
     <string name="cl_restart_game">Restart game</string>
-    <string name="cl_restart_game_failed">Could not restart the game. Run it again from CodeLove.</string>
+    <string name="cl_restart_game_failed">Could not restart the game. Run it again from Horizons-Lite.</string>
     <string name="cl_select_main_folder">Select main folder</string>
     <string name="cl_renderer">Graphics renderer</string>
     <string name="cl_renderer_status">Preferred: %1$s</string>
@@ -267,7 +273,7 @@
     <string name="cl_update_verifying">Verifying APK integrity and signature…</string>
     <string name="cl_update_failed">The update could not be downloaded or verified. No APK was installed.</string>
     <string name="cl_update_save_first">Save all open files before installing an update.</string>
-    <string name="cl_update_permission">Allow CodeLove to install apps from this source in Android settings, then return.</string>
+    <string name="cl_update_permission">Allow Horizons-Lite to install apps from this source in Android settings, then return.</string>
     <string name="cl_update_install">Install update</string>
     <string name="cl_update_install_failed">Could not open the installer. Check Android installation permissions.</string>
     <string name="cl_update_no_notes">No release notes provided.</string>
