@@ -8,7 +8,7 @@ This manual teaches the engine itself: how a LÖVE game is structured, how every
 
 ## 1. What LÖVE is (and what horizons-lite gives you)
 
-LÖVE (love2d.org) is a game **framework**, not an engine with an editor. You write plain Lua files; the framework calls your functions 60 times a second and draws whatever you asked for. There is no scene editor, no property panel — just code. That is exactly the philosophy CodeLove brought to Android and horizons-lite brings to any browser.
+horizons-lite is a native Android studio (built on the CodeLove codebase) plus a companion web IDE; both run real LÖVE code. LÖVE (love2d.org) is a game **framework**, not an engine with an editor. You write plain Lua files; the framework calls your functions 60 times a second and draws whatever you asked for. There is no scene editor, no property panel — just code. That is exactly the philosophy CodeLove brought to Android and horizons-lite brings to any browser.
 
 A LÖVE "game" is a folder (or zip) containing at minimum:
 
