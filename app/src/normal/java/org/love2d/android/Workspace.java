@@ -653,6 +653,23 @@ public final class Workspace {
         settingsLp.leftMargin = dp(5);
         header.addView(settingsButton, settingsLp);
 
+        // Horizons AI assistant (BYOK)
+        LinearLayout aiButton = new LinearLayout(activity);
+        aiButton.setGravity(Gravity.CENTER);
+        bindAppearance(() -> aiButton.setBackground(box(COLOR_FIELD, 10, false)));
+        TextView aiLabel = new TextView(activity);
+        aiLabel.setText("AI");
+        aiLabel.setTextSize(12);
+        aiLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        aiLabel.setTextColor(COLOR_FOLDER);
+        aiButton.addView(aiLabel, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        bindLanguage(() -> setButtonHint(aiButton, "AI assistant"));
+        aiButton.setClickable(true);
+        aiButton.setFocusable(true);
+        aiButton.setOnClickListener(v -> showHorizonsAi());
+        LinearLayout.LayoutParams aiLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        aiLp.leftMargin = dp(5);
+        header.addView(aiButton, aiLp);
 
         return header;
     }
@@ -2447,8 +2464,13 @@ public final class Workspace {
         List<Runnable> actions = new ArrayList<Runnable>();
         labels.add(activity.getString(R.string.cl_add_file_in, folder.getName()));
         actions.add(() -> newFile(folder));
+        labels.add("New game file (choose type)");
+        actions.add(() -> HorizonsTemplates.chooseType(activity,
+                typeId -> newTypedFile(folder, typeId)));
         labels.add(activity.getString(R.string.cl_add_folder_in, folder.getName()));
         actions.add(() -> newFolder(folder));
+        labels.add("New Horizons game project (full template)");
+        actions.add(this::newHorizonsProject);
         labels.add(activity.getString(R.string.cl_change_main_folder));
         actions.add(this::addExistingProject);
         labels.add(activity.getString(R.string.cl_love_import));
@@ -3021,6 +3043,196 @@ public final class Workspace {
                 expanded.add(folder.getAbsolutePath());
                 renderTree();
             });
+    }
+
+    /** Typed file creation: name + boilerplate placed in the right folder. */
+    private void newTypedFile(final File folder, final String typeId) {
+        ui.askText("New " + typeId + " file",
+                HorizonsTemplates.defaultName(typeId),
+                activity.getString(R.string.cl_create),
+                text -> FileOps.checkName(folder, FileOps.withDefaultExtension(text)),
+                text -> {
+                    String name = FileOps.withDefaultExtension(text).replace(".lua", "");
+                    if (name.isEmpty()) return;
+                    String rel = HorizonsTemplates.relativePath(typeId, name);
+                    String content = HorizonsTemplates.boilerplate(typeId, name);
+                    File file = createRelativeFile(folder, rel, content);
+                    if (file == null) {
+                        CodeLoveNotice.error(activity, R.string.cl_cannot_create_file);
+                        return;
+                    }
+                    enterProjectOf(file);
+                    expanded.add(folder.getAbsolutePath());
+                    renderTree();
+                    openInEditor(file);
+                    toast("created " + rel);
+                });
+    }
+
+    /** Creates file at rel (may contain folders) under folder, writing content. */
+    private File createRelativeFile(File folder, String rel, String content) {
+        String[] parts = rel.split("/");
+        File dir = folder;
+        for (int i = 0; i < parts.length - 1; i++) {
+            final String seg = parts[i];
+            File next = null;
+            if (activeSafStorage != null && activeSafStorage.contains(dir)) {
+                try {
+                    for (DirectSafStorage.Entry e : activeSafStorage.list(dir)) {
+                        if (e.directory && e.name.equals(seg)) { next = e.file; break; }
+                    }
+                    if (next == null) next = activeSafStorage.createDirectory(dir, seg).file;
+                } catch (IOException e) {
+                    return null;
+                }
+            } else {
+                next = FileOps.createFolder(dir, seg);
+            }
+            if (next == null) return null;
+            dir = next;
+        }
+        String fileName = parts[parts.length - 1];
+        File file;
+        if (activeSafStorage != null && activeSafStorage.contains(dir)) {
+            try {
+                DirectSafStorage.Entry entry = activeSafStorage.createFile(dir, fileName);
+                if (entry == null || !activeSafStorage.writeText(entry.file, content)) return null;
+                file = entry.file;
+            } catch (IOException e) {
+                return null;
+            }
+        } else {
+            file = FileOps.createFile(dir, fileName);
+            if (file != null) {
+                try (java.io.FileWriter w = new java.io.FileWriter(file)) {
+                    w.write(content);
+                } catch (IOException e) {
+                    return null;
+                }
+            }
+        }
+        return file;
+    }
+
+    /** Materializes the full horizons game template into the current project. */
+    private void newHorizonsProject() {
+        final File project = activeProject;
+        if (project == null) {
+            toast(activity.getString(R.string.cl_export_project_required));
+            return;
+        }
+        CodeLoveModal.confirm(activity, "New Horizons game project",
+                "Write the full game template (main.lua, lib/horizons framework, game/, data/, input/) into "
+                        + project.getName() + "? Existing files with the same names are replaced.",
+                "Create",
+                () -> {
+                    StringBuilder log = new StringBuilder();
+                    final DirectSafStorage storage = activeSafStorage;
+                    new Thread(() -> {
+                        final boolean ok = HorizonsTemplates.materializeProject(activity, storage, project, log);
+                        activity.runOnUiThread(() -> {
+                            if (ok) {
+                                renderTree();
+                                File main = childFile(project, "main.lua");
+                                if (main != null) openInEditor(main);
+                                toast("horizons project created");
+                            } else {
+                                CodeLoveNotice.error(activity, R.string.cl_cannot_create_file);
+                            }
+                        });
+                    }, "horizons-template").start();
+                },
+                () -> { });
+    }
+
+    private File childFile(File dir, String name) {
+        if (activeSafStorage != null && activeSafStorage.contains(dir)) {
+            try {
+                for (DirectSafStorage.Entry e : activeSafStorage.list(dir)) {
+                    if (!e.directory && e.name.equals(name)) return e.file;
+                }
+            } catch (IOException e) {
+                return null;
+            }
+            return null;
+        }
+        File f = new File(dir, name);
+        return f.isFile() ? f : null;
+    }
+
+    /** AI assistant over the current project (BYOK). */
+    private void showHorizonsAi() {
+        HorizonsAi.Host host = new HorizonsAi.Host() {
+            @Override public File projectRoot() { return activeProject; }
+            @Override public DirectSafStorage storage() { return activeSafStorage; }
+            @Override public String projectTree() {
+                StringBuilder sb = new StringBuilder();
+                File root = activeProject;
+                if (root == null) return "(no project open)";
+                listRecursive(root, root, sb, 0);
+                return sb.toString();
+            }
+            @Override public String currentFilePath() {
+                File f = editor.isOpen() ? editor.getFile() : null;
+                return f != null ? f.getName() : "(none)";
+            }
+            @Override public String currentFileContent() {
+                try {
+                    File f = editor.isOpen() ? editor.getFile() : null;
+                    return f == null ? null : readFileForAi(f);
+                } catch (Exception e) {
+                    return null;
+                }
+            }
+            @Override public void writeProjectFile(String relPath, String content) {
+                File project = activeProject;
+                if (project == null) return;
+                File file = createRelativeFile(project, relPath, content);
+                if (file != null) {
+                    activity.runOnUiThread(() -> {
+                        renderTree();
+                        openInEditor(file);
+                    });
+                }
+            }
+        };
+        HorizonsAi.show(activity, host);
+    }
+
+    private void listRecursive(File root, File dir, StringBuilder sb, int depth) {
+        if (depth > 4) return;
+        File[] kids = null;
+        if (activeSafStorage != null && activeSafStorage.contains(dir)) {
+            try {
+                java.util.List<DirectSafStorage.Entry> entries = activeSafStorage.list(dir);
+                for (DirectSafStorage.Entry e : entries) {
+                    String rel = root.getAbsolutePath().length() < e.file.getAbsolutePath().length()
+                            ? e.file.getAbsolutePath().substring(root.getAbsolutePath().length() + 1)
+                            : e.name;
+                    sb.append(rel).append(e.directory ? "/" : "").append('\n');
+                    if (e.directory) listRecursive(root, e.file, sb, depth + 1);
+                }
+                return;
+            } catch (IOException e) {
+                return;
+            }
+        }
+        kids = dir.listFiles();
+        if (kids == null) return;
+        java.util.Arrays.sort(kids, java.util.Comparator.comparing(File::getName));
+        for (File k : kids) {
+            String rel = k.getAbsolutePath().substring(root.getAbsolutePath().length() + 1);
+            sb.append(rel).append(k.isDirectory() ? "/" : "").append('\n');
+            if (k.isDirectory()) listRecursive(root, k, sb, depth + 1);
+        }
+    }
+
+    private String readFileForAi(File file) throws IOException {
+        if (activeSafStorage != null && activeSafStorage.contains(file)) {
+            return activeSafStorage.readText(file, 20000);
+        }
+        byte[] data = java.nio.file.Files.readAllBytes(file.toPath());
+        return new String(data, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private void enterProjectOf(File file) {

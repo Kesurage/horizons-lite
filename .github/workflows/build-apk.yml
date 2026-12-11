@@ -1,0 +1,134 @@
+name: build-apk
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      build_name:
+        description: 'Build name (optional)'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-24.04
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs='-Xmx4G'"
+      # horizons-lite release signing (keystore committed at signing/ — this
+      # is a personal-project key; see docs/RELEASE.md before changing it)
+      CODELOVE_RELEASE_STORE_FILE: ${{ github.workspace }}/signing/horizons-release.jks
+      CODELOVE_RELEASE_STORE_PASSWORD: horizonslite2026
+      CODELOVE_RELEASE_KEY_ALIAS: horizons
+      CODELOVE_RELEASE_KEY_PASSWORD: horizonslite2026
+    steps:
+    - name: Install native build dependencies
+      run: sudo apt-get update && sudo apt-get install -y ninja-build cmake
+    - name: Checkout
+      uses: actions/checkout@v5
+      with:
+        submodules: true
+    - name: Setup Java 17
+      uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: 17
+        cache: gradle
+    - name: Check offline APK identity validation
+      run: |
+        mkdir -p "$RUNNER_TEMP/offline-identity-classes"
+        javac -d "$RUNNER_TEMP/offline-identity-classes" \
+          app/src/normal/java/org/love2d/android/OfflineApkIdentity.java \
+          app/src/testOffline/java/org/love2d/android/OfflineApkIdentityCheck.java
+        java -cp "$RUNNER_TEMP/offline-identity-classes" \
+          org.love2d.android.OfflineApkIdentityCheck
+    - name: Check binary manifest decoding
+      run: |
+        mkdir -p "$RUNNER_TEMP/offline-manifest-classes"
+        javac -d "$RUNNER_TEMP/offline-manifest-classes" \
+          app/src/normal/java/org/love2d/android/OfflineBinaryManifest.java \
+          app/src/testOffline/java/org/love2d/android/OfflineBinaryManifestCheck.java
+        java -cp "$RUNNER_TEMP/offline-manifest-classes" \
+          org.love2d.android.OfflineBinaryManifestCheck
+    - name: Check offline AAB template fixtures
+      run: python3 -m unittest discover -s tools -p 'test_*aab_template.py' -v
+    - name: Record corresponding source revisions
+      shell: bash
+      run: python3 tools/write_source_revision.py
+    - name: Prepare original NDK runtime notice
+      shell: bash
+      run: |
+        set -euo pipefail
+        NDK="$ANDROID_HOME/ndk/27.3.13750724"
+        if [ ! -f "$NDK/source.properties" ]; then
+          sdkmanager "ndk;27.3.13750724"
+        fi
+        python3 tools/prepare_ndk_runtime_notice.py "$NDK"
+    - name: Collect exact Guava and JetBrains source notices
+      run: python3 tools/collect_jvm_source_notices.py
+    - name: Prepare bundled offline embed template
+      shell: bash
+      run: |
+        set -euo pipefail
+        # This placeholder is only for building the standalone embed template.
+        # Never include it as a real game or in the normal workspace.
+        mkdir -p app/src/embed/assets app/src/normal/assets/offline
+        python3 - <<'PY'
+        from zipfile import ZipFile, ZIP_DEFLATED
+        with ZipFile('app/src/embed/assets/game.love', 'w', ZIP_DEFLATED) as z:
+            z.writestr('main.lua', "error('Horizons-Lite template placeholder')\n")
+        PY
+        # Unsigned embed APK: the editor re-signs it per game on device.
+        bash ./gradlew assembleEmbedNoRecordRelease bundleEmbedNoRecordRelease \
+          '-Papp.name=Horizons-Lite Offline Template' \
+          '-Papp.application_id=com.kesurage.horizonslite.offlinetemplate' \
+          '-Papp.version_name=1.0.0' '-Papp.version_code=1'
+        TEMPLATE=app/build/outputs/apk/embedNoRecord/release/app-embed-noRecord-release-unsigned.apk
+        test -s "$TEMPLATE"
+        unzip -Z1 "$TEMPLATE" | grep -Fx 'assets/game.love'
+        unzip -Z1 "$TEMPLATE" | grep -Fx 'lib/arm64-v8a/liblove.so'
+        cp "$TEMPLATE" app/src/normal/assets/offline/embed-unsigned.apk
+        BUNDLE=app/build/outputs/bundle/embedNoRecordRelease/app-embed-noRecord-release.aab
+        test -s "$BUNDLE"
+        cp "$BUNDLE" "$RUNNER_TEMP/embed-unsigned.aab"
+        rm app/src/embed/assets/game.love
+    - name: Verify bundled template is present
+      run: test -s app/src/normal/assets/offline/embed-unsigned.apk
+    - name: Reject editor classes and resources in exported-game template
+      run: python3 tools/check_embed_template.py app/src/normal/assets/offline/embed-unsigned.apk
+    - name: Package AAB overlay in editor
+      run: |
+        mkdir -p "$RUNNER_TEMP/aab-template-validation"
+        WORK="$RUNNER_TEMP/aab-template-validation"
+        APK=app/src/normal/assets/offline/embed-unsigned.apk
+        AAB="$RUNNER_TEMP/embed-unsigned.aab"
+        python3 tools/prepare_aab_template.py "$APK" "$AAB" "$WORK/overlay.zip"
+        cp "$WORK/overlay.zip" app/src/normal/assets/offline/embed-aab-overlay.zip
+    - name: Build Horizons-Lite (normal flavor, signed)
+      run: bash ./gradlew assembleNormalRecordRelease
+    - name: Locate and verify APK signature
+      run: |
+        APK=$(find app/build/outputs/apk -name '*normal*release*.apk' | head -1)
+        test -s "$APK"
+        echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+        APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+        "$APKSIGNER" verify --print-certs "$APK" | head -5
+    - name: Upload APK artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: horizons-lite-apk
+        path: ${{ env.APK_PATH }}
+        if-no-files-found: error
+    - name: Release (tags only)
+      if: startsWith(github.ref, 'refs/tags/v')
+      uses: softprops/action-gh-release@v2
+      with:
+        files: ${{ env.APK_PATH }}
+        body: |
+          horizons-lite APK — install and open. First run asks for a folder
+          to hold your game projects; then use + → New Horizons game project.
