@@ -24,12 +24,9 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       GRADLE_OPTS: "-Dorg.gradle.jvmargs='-Xmx4G'"
-      # horizons-lite release signing (keystore committed at signing/ — this
-      # is a personal-project key; see docs/RELEASE.md before changing it)
-      CODELOVE_RELEASE_STORE_FILE: ${{ github.workspace }}/signing/horizons-release.jks
-      CODELOVE_RELEASE_STORE_PASSWORD: horizonslite2026
-      CODELOVE_RELEASE_KEY_ALIAS: horizons
-      CODELOVE_RELEASE_KEY_PASSWORD: horizonslite2026
+      # NOTE: release signing is applied ONLY on the final normal-flavor build
+      # step — the offline embed template must stay unsigned (per-game
+      # re-signing on device expects no META-INF signature entries).
     steps:
     - name: Install native build dependencies
       run: sudo apt-get update && sudo apt-get install -y ninja-build cmake
@@ -115,6 +112,13 @@ jobs:
         python3 tools/prepare_aab_template.py "$APK" "$AAB" "$WORK/overlay.zip"
         cp "$WORK/overlay.zip" app/src/normal/assets/offline/embed-aab-overlay.zip
     - name: Build Horizons-Lite (normal flavor, signed)
+      env:
+        # horizons-lite release signing (keystore committed at signing/ —
+        # personal-project key; see docs/RELEASE.md before changing it)
+        CODELOVE_RELEASE_STORE_FILE: ${{ github.workspace }}/signing/horizons-release.jks
+        CODELOVE_RELEASE_STORE_PASSWORD: horizonslite2026
+        CODELOVE_RELEASE_KEY_ALIAS: horizons
+        CODELOVE_RELEASE_KEY_PASSWORD: horizonslite2026
       run: bash ./gradlew assembleNormalRecordRelease
     - name: Locate and verify APK signature
       run: |
