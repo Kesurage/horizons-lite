@@ -305,19 +305,22 @@ final class HorizonsAi {
         final String sys = buildSystemPrompt();
         final List<String[]> convo = new ArrayList<>(history);
         new Thread(() -> {
-            String reply;
+            String fetched;
+            String failure = null;
             try {
-                reply = callProvider(sys, convo, question, apiKey, model, customUrl);
+                fetched = callProvider(sys, convo, question, apiKey, model, customUrl);
             } catch (Exception e) {
-                reply = null;
-                String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                fetched = null;
+                failure = e.getMessage() == null ? e.toString() : e.getMessage();
+                final String msg = failure;
                 ui(() -> {
                     status.setText("request failed");
                     bubble("system", "⚠ " + msg
                             + "\nCheck key/model — and that the device is online (or the local server is running).");
                 });
             }
-            if (reply == null) { ui(() -> sendButton.setEnabled(true)); return; }
+            if (fetched == null) { ui(() -> sendButton.setEnabled(true)); return; }
+            final String reply = fetched;
             history.add(new String[]{"user", question});
             history.add(new String[]{"assistant", reply});
             while (history.size() > HISTORY_MAX) history.remove(0);
