@@ -665,7 +665,7 @@ final class HorizonsHandler {
         return d;
     }
 
-    private static int dp(int value) {
+    private static int dp(float value) {
         return Math.round(value * android.content.res.Resources.getSystem().getDisplayMetrics().density);
     }
 }
