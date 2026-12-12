@@ -122,15 +122,16 @@ public final class Workspace {
         activeAccent = CodeLoveAccent.fromId(accentId);
         lightThemeActive = resolveLightTheme(selected, context);
         if (lightThemeActive) {
-            COLOR_OUTER = 0xFFF3F5F9;
-            COLOR_PANEL = 0xFFFFFFFF;
-            COLOR_FIELD = 0xFFE9EDF5;
-            COLOR_BORDER = 0xFFCAD3E1;
-            COLOR_TEXT = 0xFF202638;
-            COLOR_MUTED = 0xFF626C81;
-            COLOR_LUA = 0xFF3457AA;
-            COLOR_IMAGE = 0xFF0D8177;
-            COLOR_OTHER = 0xFF5A6576;
+            // Bright HUD: warm paper with the same amber accents as dark.
+            COLOR_OUTER = 0xFFF3EFE7;
+            COLOR_PANEL = 0xFFFBF8F2;
+            COLOR_FIELD = 0xFFECE6D9;
+            COLOR_BORDER = 0xFFD8CFBD;
+            COLOR_TEXT = 0xFF262019;
+            COLOR_MUTED = 0xFF7A7266;
+            COLOR_LUA = 0xFF9A6206;
+            COLOR_IMAGE = 0xFF187647;
+            COLOR_OTHER = 0xFF6B6458;
             COLOR_DANGER = 0xFFB3263C;
             COLOR_ACCENT_TEXT = 0xFFFFFFFF;
         } else {
@@ -675,12 +676,51 @@ public final class Workspace {
         bindLanguage(() -> setButtonHint(aiButton, "AI assistant"));
         aiButton.setClickable(true);
         aiButton.setFocusable(true);
+        pressScale(aiButton);
         aiButton.setOnClickListener(v -> showHorizonsAi());
         LinearLayout.LayoutParams aiLp = new LinearLayout.LayoutParams(dp(40), dp(40));
         aiLp.leftMargin = dp(5);
         header.addView(aiButton, aiLp);
 
+        // AI handler — Gemini-only quick agent: error checks + fixes, web
+        // search, asset management. Sits beside the main AI assistant.
+        LinearLayout handlerButton = new LinearLayout(activity);
+        handlerButton.setGravity(Gravity.CENTER);
+        bindAppearance(() -> handlerButton.setBackground(box(COLOR_FIELD, 10, false)));
+        TextView handlerLabel = new TextView(activity);
+        handlerLabel.setText("H");
+        handlerLabel.setTextSize(12);
+        handlerLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        handlerLabel.setTextColor(COLOR_FOLDER);
+        handlerButton.addView(handlerLabel, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        bindLanguage(() -> setButtonHint(handlerButton, "AI handler"));
+        handlerButton.setClickable(true);
+        handlerButton.setFocusable(true);
+        pressScale(handlerButton);
+        handlerButton.setOnClickListener(v -> showHorizonsHandler());
+        LinearLayout.LayoutParams handlerLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        handlerLp.leftMargin = dp(5);
+        header.addView(handlerButton, handlerLp);
+
         return header;
+    }
+
+    /** HUD press feedback: shrink on touch, spring back on release. */
+    private static void pressScale(View view) {
+        view.setOnTouchListener((v, android.view.MotionEvent event) -> {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).start();
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(140)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.5f))
+                        .start();
+                    break;
+            }
+            return false; // never consume — click listeners keep working
+        });
     }
 
     /** Configuracoes nativas com a identidade visual do CodeLove. */
@@ -849,19 +889,6 @@ public final class Workspace {
         folderDividerLp.setMargins(0, dp(10), 0, dp(10));
         content.addView(folderDivider, folderDividerLp);
 
-        content.addView(buildSettingsRow(
-            WorkspaceIconView.RELOAD, activity.getString(R.string.cl_update_check),
-            activity.getString(R.string.cl_update_current, BuildConfig.VERSION_NAME), v -> {
-                if (settingsDialog != null) settingsDialog.dismiss();
-                if (activity instanceof EditorActivity) ((EditorActivity) activity).checkForUpdates();
-            }));
-        View updateDivider = new View(activity);
-        updateDivider.setBackgroundColor(COLOR_BORDER);
-        LinearLayout.LayoutParams updateDividerLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
-        updateDividerLp.setMargins(0, dp(10), 0, dp(10));
-        content.addView(updateDivider, updateDividerLp);
-
         addSettingsFooter(content);
 
         // Uma ScrollView evita cortes em celulares no modo horizontal.
@@ -891,58 +918,24 @@ public final class Workspace {
     }
 
     private void addSettingsFooter(LinearLayout content) {
-        LinearLayout social = new LinearLayout(activity);
-        social.setGravity(Gravity.CENTER);
-        social.setOrientation(LinearLayout.HORIZONTAL);
-        social.addView(settingsSocialButton(R.drawable.cl_social_discord, "Discord",
-            "https://discord.gg/YGR2f76urQ"), new LinearLayout.LayoutParams(dp(48), dp(48)));
-        LinearLayout.LayoutParams githubParams = new LinearLayout.LayoutParams(dp(48), dp(48));
-        githubParams.leftMargin = dp(20);
-        social.addView(settingsSocialButton(R.drawable.cl_social_github, "GitHub",
-            "https://github.com/joa-no/CodeLove"), githubParams);
-        content.addView(social, new LinearLayout.LayoutParams(-1, -2));
-
         LinearLayout legal = new LinearLayout(activity);
         legal.setGravity(Gravity.CENTER);
         legal.setOrientation(LinearLayout.HORIZONTAL);
-        TextView terms = settingsFooterLink(R.string.cl_settings_terms, () ->
-            openSettingsLink("https://github.com/joa-no/CodeLove/blob/66ef26cecb9dfc2f6e687f830d53668931eb68b1/TERMS.md"));
         TextView credits = settingsFooterLink(R.string.cl_settings_licenses_credits, () -> {
             if (settingsDialog != null) settingsDialog.dismiss();
             showAbout();
         });
-        legal.addView(terms, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView separator = new TextView(activity);
-        separator.setText("·");
-        separator.setTextColor(COLOR_MUTED);
-        separator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        legal.addView(separator, new LinearLayout.LayoutParams(-2, -2));
         legal.addView(credits, new LinearLayout.LayoutParams(0, -2, 1f));
-        LinearLayout.LayoutParams legalParams = new LinearLayout.LayoutParams(-1, -2);
-        legalParams.topMargin = dp(4);
-        content.addView(legal, legalParams);
+        content.addView(legal, new LinearLayout.LayoutParams(-1, -2));
 
         TextView version = new TextView(activity);
-        version.setText("CodeLove " + BuildConfig.VERSION_NAME);
+        version.setText("Horizon-Lite " + BuildConfig.VERSION_NAME);
         version.setTextSize(12);
         version.setTextColor(COLOR_MUTED);
         version.setGravity(Gravity.CENTER);
-        content.addView(version, new LinearLayout.LayoutParams(-1, -2));
-    }
-
-    private View settingsSocialButton(int drawable, String name, String url) {
-        LinearLayout button = new LinearLayout(activity);
-        button.setGravity(Gravity.CENTER);
-        button.setBackground(box(COLOR_FIELD, 12, false));
-        android.widget.ImageView image = new android.widget.ImageView(activity);
-        image.setImageResource(drawable);
-        image.setColorFilter(COLOR_FOLDER);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        button.addView(image, new LinearLayout.LayoutParams(dp(25), dp(25)));
-        setButtonHint(button, name);
-        button.setFocusable(true);
-        button.setOnClickListener(v -> openSettingsLink(url));
-        return button;
+        LinearLayout.LayoutParams versionLp = new LinearLayout.LayoutParams(-1, -2);
+        versionLp.topMargin = dp(6);
+        content.addView(version, versionLp);
     }
 
     private TextView settingsFooterLink(int label, Runnable action) {
@@ -956,14 +949,6 @@ public final class Workspace {
         link.setFocusable(true);
         link.setOnClickListener(v -> action.run());
         return link;
-    }
-
-    private void openSettingsLink(String url) {
-        try {
-            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (android.content.ActivityNotFoundException | SecurityException e) {
-            CodeLoveNotice.error(activity, R.string.cl_settings_link_failed);
-        }
     }
 
     private View buildSettingsRow(int iconKind, String name, String description,
@@ -3297,6 +3282,84 @@ public final class Workspace {
         HorizonsAi.show(activity, host);
     }
 
+    /** AI handler — Gemini-only quick agent over the current project. */
+    private void showHorizonsHandler() {
+        HorizonsHandler.Host host = new HorizonsHandler.Host() {
+            @Override public File projectRoot() { return activeProject; }
+            @Override public String projectTree() {
+                StringBuilder sb = new StringBuilder();
+                File root = activeProject;
+                if (root == null) return "(no project open)";
+                listRecursive(root, root, sb, 0);
+                return sb.toString();
+            }
+            @Override public String currentFilePath() {
+                File f = editor.isOpen() ? editor.getFile() : null;
+                return f != null ? f.getName() : "(none)";
+            }
+            @Override public String currentFileContent() {
+                try {
+                    File f = editor.isOpen() ? editor.getFile() : null;
+                    return f == null ? null : readFileForAi(f);
+                } catch (Exception e) {
+                    return null;
+                }
+            }
+            @Override public String readProjectFile(String relPath) {
+                File project = activeProject;
+                if (project == null || relPath == null || relPath.contains("..")) return null;
+                try {
+                    File f = resolveRelativeFile(project, relPath);
+                    return f == null ? null : readFileForAi(f);
+                } catch (Exception e) {
+                    return null;
+                }
+            }
+            @Override public void writeProjectFile(String relPath, String content) {
+                File project = activeProject;
+                if (project == null) return;
+                File file = createRelativeFile(project, relPath, content);
+                if (file != null) {
+                    activity.runOnUiThread(() -> {
+                        renderTree();
+                        openInEditor(file);
+                    });
+                }
+            }
+            @Override public java.util.List<String> assetNames() {
+                java.util.List<String> out = new java.util.ArrayList<>();
+                File project = activeProject;
+                if (project == null) return out;
+                collectAssetNames(project, out, 0);
+                return out;
+            }
+        };
+        HorizonsHandler.show(activity, host);
+    }
+
+    /** Collects media/asset file names inside the project (handler context). */
+    private void collectAssetNames(File dir, java.util.List<String> out, int depth) {
+        if (depth > 4 || out.size() > 120) return;
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                collectAssetNames(child, out, depth + 1);
+            } else {
+                String name = child.getName().toLowerCase(Locale.ROOT);
+                if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
+                        || name.endsWith(".gif") || name.endsWith(".webp")
+                        || name.endsWith(".wav") || name.endsWith(".ogg") || name.endsWith(".mp3")
+                        || name.endsWith(".ttf") || name.endsWith(".otf")) {
+                    String rel = activeProject != null
+                        ? activeProject.toPath().relativize(child.toPath()).toString().replace('\\', '/')
+                        : child.getName();
+                    out.add(rel);
+                }
+            }
+        }
+    }
+
     private void listRecursive(File root, File dir, StringBuilder sb, int depth) {
         if (depth > 4) return;
         File[] kids = null;
@@ -3658,7 +3721,12 @@ public final class Workspace {
             toast(activity.getString(R.string.cl_select_project_hint));
             return;
         }
-        if (!editorChangesAreSaved(R.string.cl_save_before_play)) return;
+        // Run/preview saves everything silently first — no save prompt.
+        if (editor != null && editor.hasUnsavedTabs()
+                && !editor.saveAllSilently()) {
+            toast(activity.getString(R.string.cl_save_failure));
+            return;
+        }
         if (activeSafStorage != null) {
             final DirectSafStorage storage = activeSafStorage;
             final File selected = activeProject;

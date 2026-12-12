@@ -95,6 +95,10 @@ final class CodeLoveNotice {
         HostDialog(Activity activity) {
             super(activity);
             setOwnerActivity(activity);
+            Window window = getWindow();
+            if (window != null) {
+                window.setWindowAnimations(R.style.HorizonDialogAnim);
+            }
         }
 
         @Override protected void onStart() {

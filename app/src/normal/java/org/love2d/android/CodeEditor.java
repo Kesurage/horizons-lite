@@ -861,6 +861,62 @@ final class CodeEditor {
         return true;
     }
 
+    /**
+     * Saves every dirty tab without asking (run/preview path). Background
+     * tabs are written straight to storage; the active tab goes through
+     * saveNow() so its external-change protection still applies.
+     * Returns false when any write fails.
+     */
+    boolean saveAllSilently() {
+        snapshotActiveTab();
+        boolean ok = true;
+        for (Map.Entry<String, TabState> entry : openTabs.entrySet()) {
+            TabState tab = entry.getValue();
+            if (!tab.dirty) continue;
+            if (file != null && entry.getKey().equals(file.getAbsolutePath())) {
+                continue; // active tab handled by saveNow() below
+            }
+            boolean written;
+            if (storage != null) {
+                written = storage.writeText(tab.file, tab.text);
+            } else {
+                written = writeTextDirect(tab.file, tab.text);
+            }
+            if (written) {
+                tab.dirty = false;
+                tab.original = tab.text;
+            } else {
+                ok = false;
+            }
+        }
+        if (file != null && dirty) {
+            return saveNow() && ok;
+        }
+        if (ok) renderTabStrip();
+        return ok;
+    }
+
+    /** File write without a Storage backend (same temp+rename as writeTextNow). */
+    private boolean writeTextDirect(File target, String text) {
+        File parent = target.getParentFile();
+        if (parent == null || !parent.isDirectory()) return false;
+        File temp = new File(parent, target.getName() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(temp)) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.getFD().sync();
+        } catch (IOException e) {
+            Log.w(TAG, "Falha ao salvar " + target, e);
+            temp.delete();
+            return false;
+        }
+        if (!temp.renameTo(target)) {
+            temp.delete();
+            return false;
+        }
+        return true;
+    }
+
     private void notifyUnsavedChanges() {
         CodeLoveNotice.show(activity, activity.getString(R.string.cl_save_before_switch));
     }
