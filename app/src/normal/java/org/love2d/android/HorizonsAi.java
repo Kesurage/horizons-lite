@@ -125,20 +125,20 @@ final class HorizonsAi {
         body.setBackground(box(Workspace.COLOR_PANEL, 22, false));
         body.setClipToOutline(true);
 
-        // header — skills (★), title, settings (⚙), close (✕)
+        // header — skills (★), title, mode, settings (⚙), close (✕)
         LinearLayout head = new LinearLayout(activity);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(iconButton("★", v -> showSkillsManager()), dp(2));
+        head.addView(iconButton("★", v -> showSkillsManager()), iconParams());
         TextView title = text("Horizons AI", 17, Workspace.COLOR_TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, -2, 1f);
         titleLp.leftMargin = dp(6);
         head.addView(title, titleLp);
         head.addView(iconButton(mode.equals("build") ? "Ⓑ" : "Ⓣ", v ->
-                setMode(mode.equals("talk") ? "build" : "talk")), dp(2));
-        head.addView(iconButton("⚙", v -> toggleSettings()), dp(2));
-        head.addView(iconButton("✕", v -> dismiss()), dp(2));
+                setMode(mode.equals("talk") ? "build" : "talk")), iconParams());
+        head.addView(iconButton("⚙", v -> toggleSettings()), iconParams());
+        head.addView(iconButton("✕", v -> dismiss()), iconParams());
         body.addView(head);
 
         // settings sheet (key/model/url/full-access)
@@ -210,7 +210,7 @@ final class HorizonsAi {
         LinearLayout rowIn = new LinearLayout(activity);
         rowIn.setOrientation(LinearLayout.HORIZONTAL);
         rowIn.setGravity(Gravity.BOTTOM);
-        rowIn.addView(iconButton("+", v -> showAttachMenu()), dp(2));
+        rowIn.addView(iconButton("+", v -> showAttachMenu()), iconParams());
         modelPill = smallButton(providerLabel(), Workspace.COLOR_FIELD);
         modelPill.setOnClickListener(v -> cycleProvider());
         LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(-2, dp(34));
@@ -222,7 +222,7 @@ final class HorizonsAi {
         sendButton.setTextSize(16);
         sendButton.setBackground(circle(Workspace.COLOR_FOLDER));
         sendButton.setOnClickListener(v -> send());
-        rowIn.addView(sendButton, dp(2));
+        rowIn.addView(sendButton, iconParams());
         composer.addView(rowIn, new LinearLayout.LayoutParams(-1, -2));
         body.addView(composer, rowParams());
 
@@ -276,14 +276,14 @@ final class HorizonsAi {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             activity.startActivityForResult(intent, REQUEST_SKILL_ZIP);
         });
-        head.addView(importZip, dp(2));
+        head.addView(importZip, sideParams());
         Button importFolder = smallButton("Folder", Workspace.COLOR_LUA);
         importFolder.setOnClickListener(v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             activity.startActivityForResult(intent, REQUEST_SKILL_TREE);
         });
-        head.addView(importFolder, dp(2));
+        head.addView(importFolder, sideParams());
         body.addView(head);
 
         TextView hint = text("Claude Agent-Skills format: a folder with SKILL.md (name + "
@@ -328,14 +328,14 @@ final class HorizonsAi {
             on.setChecked(s.enabled);
             on.setOnCheckedChangeListener((btn, checked) ->
                     HorizonsSkills.setEnabled(activity, s.name, checked));
-            row.addView(on, dp(2));
+            row.addView(on, sideParams());
             Button del = smallButton("✕", Workspace.COLOR_DANGER);
             del.setOnClickListener(v -> {
                 HorizonsSkills.delete(activity, s.name);
                 dismissSkillsManager();
                 showSkillsManager();
             });
-            row.addView(del, dp(2));
+            row.addView(del, sideParams());
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
             rLp.topMargin = dp(6);
             rows.addView(row, rLp);
@@ -997,6 +997,21 @@ final class HorizonsAi {
         b.setBackground(circle(Workspace.COLOR_FIELD));
         b.setOnClickListener(l);
         return b;
+    }
+
+    /** LayoutParams for the round header/composer icon buttons. */
+    private static LinearLayout.LayoutParams iconParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        lp.leftMargin = dp(2);
+        lp.rightMargin = dp(2);
+        return lp;
+    }
+
+    /** LayoutParams for small trailing controls (checkbox, delete, import). */
+    private static LinearLayout.LayoutParams sideParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(36));
+        lp.leftMargin = dp(4);
+        return lp;
     }
 
     private static Button smallButton(String label, int accent) {

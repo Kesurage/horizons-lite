@@ -2092,9 +2092,7 @@ public final class Workspace {
         treeLanguageNote = null;
         treeLanguageNoteRes = 0;
 
-        File treeRoot = activeSafStorage != null
-            ? activeProject
-            : ((gamesDir != null && gamesDir.isDirectory()) ? gamesDir : activeProject);
+        File treeRoot = effectiveTreeRoot();
 
         if (treeRoot == null) {
             TextView note = new TextView(activity);
@@ -2112,19 +2110,20 @@ public final class Workspace {
         ArrayList<Row> rows = new ArrayList<Row>();
         collect(treeRoot, 0, query, rows);
 
-        // Folder management: when the main folder was narrowed into a
-        // sub-folder, offer one tap back up the chain toward the real root.
-        if (!workspaceParentChain.isEmpty() && query.isEmpty()) {
-            File parent = workspaceParentChain.get(workspaceParentChain.size() - 1);
+        // Folder management: whenever the tree is narrowed into a sub-folder,
+        // the first row offers one tap back up the chain toward the real root.
+        if (treeFocus != null && !treeParentChain.isEmpty()) {
+            File parent = treeParentChain.get(treeParentChain.size() - 1);
             LinearLayout up = new LinearLayout(activity);
             up.setOrientation(LinearLayout.HORIZONTAL);
             up.setGravity(Gravity.CENTER_VERTICAL);
-            up.setPadding(dp(4), dp(4), dp(4), dp(4));
+            up.setPadding(dp(8), dp(4), dp(8), dp(4));
             TextView arrow = new TextView(activity);
             arrow.setText("↑");
             arrow.setTextColor(COLOR_FOLDER);
             arrow.setTextSize(15);
-            up.addView(arrow, new LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.WRAP_CONTENT));
+            up.addView(arrow, new LinearLayout.LayoutParams(dp(18),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
             TextView label = new TextView(activity);
             label.setText("Up to " + parent.getName());
             label.setTextColor(COLOR_FOLDER);
@@ -2134,8 +2133,10 @@ public final class Workspace {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             up.setOnClickListener(v -> popMainFolder());
             up.setBackground(box(COLOR_FIELD, 10, false));
-            treeBox.addView(up, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            upLp.bottomMargin = dp(4);
+            treeBox.addView(up, upLp);
         }
 
         if (rows.isEmpty()) {
@@ -2301,6 +2302,10 @@ public final class Workspace {
 
         // Game-root tag: a folder holding game.project/main.lua is a game
         // root, distinct from the plain asset folders inside it.
+        // Game-root tag: a folder holding game.project/main.lua is a game
+        // root — tagged wherever it sits in the current view, so game
+        // folders inside a focused root stay visually distinct from the
+        // plain asset folders inside them.
         if (row.dir && depthOfRow(row) < 2 && isGameRoot(row.file)) {
             TextView tag = new TextView(activity);
             tag.setText(" game ");
@@ -2323,9 +2328,9 @@ public final class Workspace {
         return line;
     }
 
-    /** Depth of a rendered row relative to the current tree root. */
+    /** Depth of a rendered row relative to the current tree view root. */
     private int depthOfRow(Row row) {
-        File root = activeSafStorage != null ? activeProject : gamesDir;
+        File root = effectiveTreeRoot();
         if (root == null) return row.depth;
         int depth = 0;
         File cur = row.file;
@@ -2837,8 +2842,9 @@ public final class Workspace {
             actions.add(() -> newFile(file));
             labels.add(activity.getString(R.string.cl_add_folder_here));
             actions.add(() -> newFolder(file));
-            // Folder management: jump the workspace root into this folder so
-            // the tree starts here without re-walking the SAF chain each time.
+            // Folder management: narrow the tree view into this folder (the
+            // open project itself is untouched — editor, runtime and saved
+            // state all stay on the real project root).
             if (!externalProjectRoot && activeProject != null && isInside(file, activeProject)) {
                 labels.add("Set as main folder");
                 actions.add(() -> setMainFolderTo(file));
@@ -2858,46 +2864,60 @@ public final class Workspace {
         ui.showMenu(anchor, labels, actions);
     }
 
+    // ------------------------------------------------------- folder management
     /**
-     * Folder management: makes a sub-folder of the open tree the main folder.
-     * The selected folder becomes the project root (tagged as a game root
-     * when it holds game.project / main.lua); the parent walk stays available
-     * through the tree's "Up to <name>" header row.
+     * View-level tree focus. The open project (activeProject) never changes;
+     * treeFocus only decides which folder the file tree renders from. The
+     * parent chain lets "Up to <name>" climb back toward the real root, and
+     * switching projects clears the whole chain.
+     */
+    private File treeFocus;
+    private final List<File> treeParentChain = new ArrayList<>();
+
+    /**
+     * Long-press "Set as main folder": the tree narrows into this folder
+     * immediately. Nothing is re-selected, no tabs close, no runtime prep —
+     * a view jump only.
      */
     private void setMainFolderTo(File folder) {
         if (disposed || folder == null || !folder.isDirectory()
                 || activeProject == null || !isInside(folder, activeProject)) {
             return;
         }
-        if (editor != null && editor.hasUnsavedTabs()) {
-            toast(activity.getString(R.string.cl_save_before_play));
-            return;
-        }
-        workspaceParentChain.add(activeProject);
-        selectProjectInternal(folder, activeSafStorage);
-        toast("Main folder → " + folder.getName());
+        File current = treeFocus != null ? treeFocus : activeProject;
+        if (sameFile(folder, current)) return;
+        treeParentChain.add(current);
+        treeFocus = folder;
+        expanded.add(folder.getAbsolutePath());
+        renderTree();
+        toast("Tree focused on " + folder.getName());
     }
 
-    /** Stack of folders left when diving into sub-folders as main folder. */
-    private final List<File> workspaceParentChain = new ArrayList<>();
+    /** "Up to <name>" — climbs one level back toward the real project root. */
+    private void popMainFolder() {
+        if (treeParentChain.isEmpty()) return;
+        File parent = treeParentChain.remove(treeParentChain.size() - 1);
+        // The bottom of the chain is the real project root: focus clears
+        // (render from the root again); any other entry becomes the focus.
+        treeFocus = sameFile(parent, activeProject) ? null : parent;
+        renderTree();
+        toast("Tree focused on " + parent.getName());
+    }
+
+    /** The folder the tree renders from: treeFocus when narrowed, else root. */
+    private File effectiveTreeRoot() {
+        if (treeFocus != null && activeProject != null && isInside(treeFocus, activeProject)) {
+            return treeFocus;
+        }
+        return activeSafStorage != null
+                ? activeProject
+                : ((gamesDir != null && gamesDir.isDirectory()) ? gamesDir : activeProject);
+    }
 
     /** True when a folder is a horizons game root (game.project or main.lua inside). */
     private boolean isGameRoot(File folder) {
         return childFile(folder, "game.project") != null
                 || childFile(folder, "main.lua") != null;
-    }
-
-    /** Pops one level back toward the original main folder. */
-    private void popMainFolder() {
-        if (workspaceParentChain.isEmpty()) return;
-        File parent = workspaceParentChain.remove(workspaceParentChain.size() - 1);
-        if (editor != null && editor.hasUnsavedTabs()) {
-            toast(activity.getString(R.string.cl_save_before_play));
-            workspaceParentChain.add(parent);
-            return;
-        }
-        selectProjectInternal(parent, activeSafStorage);
-        toast("Main folder → " + parent.getName());
     }
 
     private void showMoveDestinationMenu(final File target) {
@@ -3659,12 +3679,10 @@ public final class Workspace {
             return;
         }
 
-        // A genuinely different project resets the folder chain; setMainFolderTo
-        // pushes the old root before calling in, so it is preserved there.
-        if (changingProject && storage != null && workspaceParentChain.size() > 0) {
-            File deepest = workspaceParentChain.get(0);
-            boolean sameTree = storage.contains(deepest) || sameFile(deepest, project);
-            if (!sameTree) workspaceParentChain.clear();
+        // A different project clears the view-level tree focus entirely.
+        if (changingProject) {
+            treeFocus = null;
+            treeParentChain.clear();
         }
 
         activeSafStorage = storage;
