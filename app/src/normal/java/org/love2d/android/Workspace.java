@@ -388,8 +388,16 @@ public final class Workspace {
     }
 
     private GradientDrawable box(int color, int radiusDp, boolean border) {
-        // Mark-IV plate: cut-corner octagon geometry from the HUD reference.
-        return HorizonsKit.chamfer(color, 4, radiusDp, border);
+        // Mark-IV plate via the path-based HUD kit. Keep the GradientDrawable
+        // return type (several vars are typed); radius>=16 stays a real circle.
+        if (radiusDp >= 16) {
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(color);
+            d.setCornerRadius(dp(radiusDp));
+            if (border) d.setStroke(Math.max(1, dp(1)), COLOR_BORDER);
+            return d;
+        }
+        return (GradientDrawable) HorizonsKit.box2(color, radiusDp, border);
     }
 
     // ------------------------------------------------------------------
@@ -494,7 +502,7 @@ public final class Workspace {
         headerPlayButton = new LinearLayout(activity);
         headerPlayButton.setGravity(Gravity.CENTER);
         bindAppearance(() -> headerPlayButton.setBackground(
-            HorizonsKit.glowRing(COLOR_FIELD, 0x2EF5A623)));
+            HorizonsKit.glowPlate(COLOR_FIELD, 9, true)));
         headerPlayButton.addView(headerPlayIcon,
             new LinearLayout.LayoutParams(dp(20), dp(20)));
         bindLanguage(() -> setButtonHint(headerPlayButton, activity.getString(R.string.cl_run_project)));
@@ -549,6 +557,7 @@ public final class Workspace {
             }
         });
         editor.addHeaderControl(headerPlayButton, 42, 8);
+        editor.setRunAction(this::togglePlayback);
         editor.addFooterControl(saveButton, CONTROL_BUTTON_DP, 0);
         editorView = editor.getView();
         editorView.setVisibility(View.GONE);
@@ -634,7 +643,7 @@ public final class Workspace {
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         namePlate.addView(name, new LinearLayout.LayoutParams(-2, -2));
-        bindAppearance(() -> namePlate.setBackground(box(COLOR_FIELD, 8, false)));
+        bindAppearance(() -> namePlate.setBackground(HorizonsKit.plate(COLOR_FIELD, 5, true, false)));
         namePlate.setPadding(dp(10), dp(3), dp(10), dp(3));
         LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -687,12 +696,12 @@ public final class Workspace {
         // Horizons AI assistant (BYOK)
         LinearLayout aiButton = new LinearLayout(activity);
         aiButton.setGravity(Gravity.CENTER);
-        bindAppearance(() -> aiButton.setBackground(box(COLOR_FIELD, 10, false)));
+        bindAppearance(() -> aiButton.setBackground(HorizonsKit.glowPlate(0xE6F5A623, 7, false)));
         TextView aiLabel = new TextView(activity);
         aiLabel.setText("AI");
         aiLabel.setTextSize(12);
         aiLabel.setTypeface(Typeface.DEFAULT_BOLD);
-        aiLabel.setTextColor(COLOR_FOLDER);
+        bindAppearance(() -> aiLabel.setTextColor(COLOR_OUTER));
         aiButton.addView(aiLabel, new LinearLayout.LayoutParams(dp(20), dp(20)));
         bindLanguage(() -> setButtonHint(aiButton, "AI assistant"));
         aiButton.setClickable(true);
@@ -707,7 +716,7 @@ public final class Workspace {
         // search, asset management. Sits beside the main AI assistant.
         LinearLayout handlerButton = new LinearLayout(activity);
         handlerButton.setGravity(Gravity.CENTER);
-        bindAppearance(() -> handlerButton.setBackground(box(COLOR_FIELD, 10, false)));
+        bindAppearance(() -> handlerButton.setBackground(HorizonsKit.plate(COLOR_FIELD, 6, true, true)));
         TextView handlerLabel = new TextView(activity);
         handlerLabel.setText("H");
         handlerLabel.setTextSize(12);
@@ -736,7 +745,7 @@ public final class Workspace {
 
         View bar = new View(activity);
         bindAppearance(() -> bar.setBackground(
-            HorizonsKit.accentBar(COLOR_FOLDER, 0x66F5A623, 3)));
+            HorizonsKit.segmentedBar(COLOR_FIELD, COLOR_FOLDER)));
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, dp(2)));
         strip.addView(bar, barLp);
@@ -1006,7 +1015,7 @@ public final class Workspace {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), dp(12), dp(12), dp(12));
-        row.setBackground(box(COLOR_FIELD, 12, true));
+        row.setBackground(HorizonsKit.plate(COLOR_FIELD, 6, true, true));
         row.setClickable(true);
         row.setFocusable(true);
         row.setContentDescription(name + ". " + description);
@@ -1082,7 +1091,9 @@ public final class Workspace {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(14), dp(12), dp(12), dp(12));
-            row.setBackground(box(selected ? COLOR_FIELD : COLOR_PANEL, 12, selected));
+            row.setBackground(selected
+                    ? HorizonsKit.plate(COLOR_FIELD, 6, true, true)
+                    : HorizonsKit.plate(COLOR_PANEL, 4, false, false));
             LinearLayout labels = new LinearLayout(activity);
             labels.setOrientation(LinearLayout.VERTICAL);
             TextView name = new TextView(activity);
@@ -1184,8 +1195,9 @@ public final class Workspace {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(14), dp(12), dp(12), dp(12));
-            row.setBackground(box(selected ? COLOR_FIELD : COLOR_PANEL,
-                12, selected));
+            row.setBackground(selected
+                    ? HorizonsKit.plate(COLOR_FIELD, 6, true, true)
+                    : HorizonsKit.plate(COLOR_PANEL, 4, false, false));
             LinearLayout labels = new LinearLayout(activity);
             labels.setOrientation(LinearLayout.VERTICAL);
             TextView name = new TextView(activity);
@@ -1295,7 +1307,9 @@ public final class Workspace {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(14), dp(12), dp(12), dp(12));
-            row.setBackground(box(selected ? COLOR_FIELD : COLOR_PANEL, 12, selected));
+            row.setBackground(selected
+                    ? HorizonsKit.plate(COLOR_FIELD, 6, true, true)
+                    : HorizonsKit.plate(COLOR_PANEL, 4, false, false));
             LinearLayout labels = new LinearLayout(activity);
             labels.setOrientation(LinearLayout.VERTICAL);
             TextView name = new TextView(activity);
@@ -1656,7 +1670,7 @@ public final class Workspace {
         bindAppearance(() -> search.setTextColor(COLOR_TEXT));
         search.setTextSize(14);
         search.setSingleLine(true);
-        bindAppearance(() -> search.setBackground(box(COLOR_FIELD, 12, true)));
+        bindAppearance(() -> search.setBackground(HorizonsKit.plate(COLOR_FIELD, 7, true, true)));
         search.setPadding(dp(12), dp(8), dp(12), dp(8));
         // Sem a tela cheia de edicao do teclado na horizontal.
         search.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE);

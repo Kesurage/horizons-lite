@@ -121,7 +121,7 @@ final class HorizonsHandler {
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(10), dp(10), dp(10), dp(8));
-        body.setBackground(box(Workspace.COLOR_PANEL, 20, false));
+        body.setBackground(HorizonsKit.plate(Workspace.COLOR_PANEL, 12, true, true));
         body.setClipToOutline(true);
 
         // header — micro-caps brand, task chip, settings, close
@@ -380,7 +380,7 @@ final class HorizonsHandler {
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(16), dp(14), dp(16), dp(12));
-        body.setBackground(box(Workspace.COLOR_PANEL, 20, false));
+        body.setBackground(HorizonsKit.plate(Workspace.COLOR_PANEL, 12, true, true));
 
         LinearLayout head = new LinearLayout(activity);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -542,7 +542,7 @@ final class HorizonsHandler {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(8), dp(6), dp(8), dp(6));
-        card.setBackground(HorizonsKit.chamfer(Workspace.COLOR_PANEL, 4, 14, true));
+        card.setBackground(HorizonsKit.plate(Workspace.COLOR_PANEL, 8, true, true));
         addMenuItem(menu, card, "Attach current file", () -> attachCurrentFile());
         addMenuItem(menu, card, "Pick a project file…", () -> {
             if (host == null) return;

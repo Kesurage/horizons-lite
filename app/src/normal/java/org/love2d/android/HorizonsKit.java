@@ -1,33 +1,25 @@
 package org.love2d.android;
 
-import android.app.Dialog;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RectF;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.PaintDrawable;
-import android.graphics.drawable.ShapeDrawable;
-import android.graphics.drawable.shapes.PathShape;
-import android.os.Build;
-import android.view.Gravity;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
-import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.AccelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
-import android.widget.LinearLayout;
 
 /**
- * Mark-IV HUD kit — the sci-fi interior design language from the reference
- * screenshots: chamfered (cut-corner) panels, amber corner brackets, glowing
- * run ring, micro-caps labels, and machine-style "assembly / disassembly"
- * animations (panels fold in piece by piece; dismissing reverses).
+ * Mark-IV HUD kit v2 — path-based geometry. Plates are real cut-corner
+ * polygons (octagon silhouettes with 45° bevels), filled with a subtle
+ * top-light / bottom-shadow gradient for the machined 3D look, stroked with a
+ * hairline border, and optionally crowned with amber corner brackets.
  *
- * All drawables are static and allocation-light so they can be used on any
- * view without a custom View subclass; animations are one-shot ViewPropertyAnimator
- * runs (no per-frame work — nothing keeps running after the animation ends).
+ * Everything is static geometry: paths rebuild only when bounds change, no
+ * masks, no shadow layers, nothing runs per-frame — cheap while scrolling.
  */
 final class HorizonsKit {
     private HorizonsKit() {}
@@ -35,75 +27,249 @@ final class HorizonsKit {
     /** Amber accent used across the HUD (matches Workspace.COLOR_FOLDER). */
     static final int AMBER = Workspace.COLOR_FOLDER;
 
-    // --------------------------------------------------------------- shapes
+    // ------------------------------------------------------------- plates
 
     /**
-     * Chamfered rounded panel: every corner is a 45° cut of {@code chamferDp}
-     * blended with small corner radii — the octagon-plate look of the HUD.
+     * Chamfered plate. {@code chamferDp} is the 45° cut applied to every
+     * corner; {@code brackets} adds amber L-shaped corner ticks.
      */
-    static GradientDrawable chamfer(int color, float chamferDp, float radiusDp, boolean border) {
-        float ch = dp(chamferDp), r = dp(radiusDp);
-        float[] radii = new float[16];
-        // corner pairs (x,y) per corner: top-left, top-right, bottom-right, bottom-left
-        // flat chamfer: tiny radius at the two ends of each cut
-        float cr = Math.min(r, ch / 3f);
-        for (int i = 0; i < 16; i++) radii[i] = cr;
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadii(radii);
-        if (border) {
-            d.setStroke(Math.max(1, dp(0.8f)), Workspace.COLOR_BORDER);
+    static Drawable plate(int fill, float chamferDp, boolean border, boolean brackets) {
+        return new PlateDrawable(fill, chamferDp, border, brackets);
+    }
+
+    /** Plate with an amber glow halo behind it (primary actions like Run). */
+    static Drawable glowPlate(int fill, float chamferDp, boolean brackets) {
+        return new GlowPlate(fill, chamferDp, brackets);
+    }
+
+    /** Corner crosshair frame (thin amber "+" marks), e.g. editor corners. */
+    static Drawable crosshairFrame(int color) {
+        return new CrosshairFrame(color);
+    }
+
+    /** Segmented HUD bar: dark … dark | AMBER | dark … dark (footer strips). */
+    static Drawable segmentedBar(int base, int accent) {
+        return new SegmentedBar(base, accent);
+    }
+
+    /** Compatibility shim: old rounded box routed to plate geometry. */
+    static Drawable box2(int color, int radiusDp, boolean border) {
+        if (radiusDp >= 16) {
+            android.graphics.drawable.GradientDrawable d =
+                new android.graphics.drawable.GradientDrawable();
+            d.setColor(color);
+            d.setCornerRadius(dp(radiusDp));
+            if (border) d.setStroke(Math.max(1, dp(0.8f)), Workspace.COLOR_BORDER);
+            return d;
         }
-        return d;
+        float cut = Math.max(2.5f, Math.min(9f, radiusDp * 0.6f));
+        return plate(color, cut, border, false);
     }
 
-    /** Accent underline bar with gradient fade — HUD separator strip. */
-    static GradientDrawable accentBar(int from, int to, int heightDp) {
-        GradientDrawable d = new GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[] {from, to, 0x00000000});
-        d.setCornerRadius(dp(1.5f));
-        d.setSize(0, Math.max(2, dp(heightDp)));
-        return d;
+    // ------------------------------------------------------ PlateDrawable
+
+    private static final class PlateDrawable extends Drawable {
+        final int fill;
+        final float chamfer;
+        final boolean border, brackets;
+        final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint bevelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint bracketPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Path path;
+
+        PlateDrawable(int fill, float chamferDp, boolean border, boolean brackets) {
+            this.fill = fill;
+            this.chamfer = dp(chamferDp);
+            this.border = border;
+            this.brackets = brackets;
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(Math.max(1f, dp(0.8f)));
+            strokePaint.setColor(Workspace.COLOR_BORDER);
+            bevelPaint.setStyle(Paint.Style.STROKE);
+            bevelPaint.setStrokeWidth(dp(1));
+            bracketPaint.setStyle(Paint.Style.STROKE);
+            bracketPaint.setStrokeWidth(dp(1.6f));
+            bracketPaint.setColor(AMBER);
+            bracketPaint.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        private void rebuild(Rect b) {
+            path = new Path();
+            float c = Math.min(chamfer, Math.min(b.width(), b.height()) / 2.5f);
+            path.moveTo(b.left + c, b.top);
+            path.lineTo(b.right - c, b.top);
+            path.lineTo(b.right, b.top + c);
+            path.lineTo(b.right, b.bottom - c);
+            path.lineTo(b.right - c, b.bottom);
+            path.lineTo(b.left + c, b.bottom);
+            path.lineTo(b.left, b.bottom - c);
+            path.lineTo(b.left, b.top + c);
+            path.close();
+            int top = mix(fill, Color.WHITE, 0.10f);
+            int bottom = mix(fill, Color.BLACK, 0.16f);
+            fillPaint.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                new int[]{top, fill, bottom},
+                new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            if (path == null) rebuild(b);
+            if (fill != 0x00000000) canvas.drawPath(path, fillPaint);
+            if (border) canvas.drawPath(path, strokePaint);
+            // 3D bevel: light top edge, dark bottom edge (clipped to the plate).
+            if (fill != 0x00000000 && b.height() > dp(8)) {
+                int save = canvas.save();
+                canvas.clipPath(path);
+                bevelPaint.setColor(mix(fill, Color.WHITE, 0.22f));
+                canvas.drawLine(b.left + chamfer, b.top + dp(0.5f),
+                    b.right - chamfer, b.top + dp(0.5f), bevelPaint);
+                bevelPaint.setColor(mix(fill, Color.BLACK, 0.30f));
+                canvas.drawLine(b.left + chamfer, b.bottom - dp(0.5f),
+                    b.right - chamfer, b.bottom - dp(0.5f), bevelPaint);
+                canvas.restoreToCount(save);
+            }
+            if (brackets) drawBrackets(canvas, b);
+        }
+
+        void drawBrackets(Canvas canvas, Rect b) {
+            float len = dp(9), inset = dp(4);
+            float l = b.left + inset, r = b.right - inset;
+            float t = b.top + inset, bt = b.bottom - inset;
+            // top-left
+            canvas.drawLine(l, t, l + len, t, bracketPaint);
+            canvas.drawLine(l, t, l, t + len, bracketPaint);
+            // top-right
+            canvas.drawLine(r - len, t, r, t, bracketPaint);
+            canvas.drawLine(r, t, r, t + len, bracketPaint);
+            // bottom-right
+            canvas.drawLine(r, bt - len, r, bt, bracketPaint);
+            canvas.drawLine(r - len, bt, r, bt, bracketPaint);
+            // bottom-left
+            canvas.drawLine(l, bt - len, l, bt, bracketPaint);
+            canvas.drawLine(l + len, bt, l, bt, bracketPaint);
+        }
+
+        @Override
+        protected boolean onStateChange(int[] state) { return false; }
+
+        @Override
+        public boolean isStateful() { return false; }
+
+        @Override
+        public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+
+        @Override
+        public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter cf) {
+            fillPaint.setColorFilter(cf);
+        }
     }
 
-    /** Thin plate border only (no fill) — used for the editor side rails. */
-    static GradientDrawable rail(int color, int widthDp) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(0x00000000);
-        d.setStroke(Math.max(1, dp(widthDp)), color);
-        return d;
+    /** Plate with a soft amber halo behind the plate body. */
+    private static final class GlowPlate extends PlateDrawable {
+        final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        GlowPlate(int fill, float chamferDp, boolean brackets) {
+            super(fill, chamferDp, true, brackets);
+            haloPaint.setStyle(Paint.Style.STROKE);
+            haloPaint.setStrokeWidth(dp(6));
+            haloPaint.setColor(0x2EF5A623);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            if (path == null) rebuild(b);
+            canvas.drawPath(path, haloPaint);
+            super.draw(canvas);
+        }
     }
 
-    /**
-     * Glowing action ring: amber disc with soft outer halo, for the run/play
-     * button. The halo is a two-layer drawable (halo + core).
-     */
-    static android.graphics.drawable.LayerDrawable glowRing(int core, int halo) {
-        GradientDrawable haloD = new GradientDrawable();
-        haloD.setShape(GradientDrawable.OVAL);
-        haloD.setColor(halo);
-        GradientDrawable coreD = new GradientDrawable();
-        coreD.setShape(GradientDrawable.OVAL);
-        coreD.setColor(core);
-        coreD.setStroke(Math.max(1, dp(1)), lighten(core, 0x30));
-        return new android.graphics.drawable.LayerDrawable(
-            new android.graphics.drawable.Drawable[] {haloD, coreD});
+    /** Editor corner crosshairs — the thin "+" HUD marks. */
+    private static final class CrosshairFrame extends Drawable {
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        CrosshairFrame(int color) {
+            paint.setColor(color);
+            paint.setStrokeWidth(dp(1));
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            float len = dp(8), off = dp(6);
+            cross(canvas, b.left + off, b.top + off, len);
+            cross(canvas, b.right - off, b.top + off, len);
+            cross(canvas, b.left + off, b.bottom - off, len);
+            cross(canvas, b.right - off, b.bottom - off, len);
+        }
+
+        private void cross(Canvas c, float x, float y, float len) {
+            c.drawLine(x - len / 2, y, x + len / 2, y, paint);
+            c.drawLine(x, y - len / 2, x, y + len / 2, paint);
+        }
+
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        @Override public void setAlpha(int a) { paint.setAlpha(a); }
+        @Override public void setColorFilter(ColorFilter cf) { paint.setColorFilter(cf); }
     }
 
-    private static int lighten(int color, int add) {
-        int a = (color >>> 24) + add;
-        if (a > 255) a = 255;
-        int r = Math.min(255, ((color >>> 16) & 0xFF) + 0x40);
-        int g = Math.min(255, ((color >>> 8) & 0xFF) + 0x40);
-        int b = Math.min(255, (color & 0xFF) + 0x40);
-        return (a << 24) | (r << 16) | (g << 8) | b;
+    /** Dark bar with a bright amber center segment (image-1 footer strip). */
+    private static final class SegmentedBar extends Drawable {
+        final int base, accent;
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        SegmentedBar(int base, int accent) {
+            this.base = base;
+            this.accent = accent;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            float h = Math.max(dp(2), b.height());
+            paint.setColor(base);
+            float gap = dp(3);
+            float[] weights = {0.30f, 0.14f, 0.12f, 0.14f, 0.30f};
+            float x = b.left;
+            float total = b.width() - gap * (weights.length - 1);
+            for (int i = 0; i < weights.length; i++) {
+                float w = total * weights[i];
+                paint.setColor(i == 2 ? accent : base);
+                canvas.drawRect(x, b.top, x + w, b.top + h, paint);
+                x += w + gap;
+            }
+        }
+
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        @Override public void setAlpha(int a) { paint.setAlpha(a); }
+        @Override public void setColorFilter(ColorFilter cf) { paint.setColorFilter(cf); }
+    }
+
+    // ----------------------------------------------------------- helpers
+
+    private static int mix(int a, int b, float t) {
+        int ar = (a >>> 16) & 0xFF, ag = (a >>> 8) & 0xFF, ab = a & 0xFF;
+        int br = (b >>> 16) & 0xFF, bg = (b >>> 8) & 0xFF, bb = b & 0xFF;
+        int r = Math.round(ar + (br - ar) * t);
+        int g = Math.round(ag + (bg - ag) * t);
+        int bl = Math.round(ab + (bb - ab) * t);
+        return (a & 0xFF000000) | (r << 16) | (g << 8) | bl;
     }
 
     // ----------------------------------------------------------- animations
-    // Machine assembly: the view arrives folded (translated + scaled) and unfolds
-    // into place; dissolving reverses the transform before removal/dismiss.
-    // One-shot animators only — no repeating work, so no battery/lag cost.
+    // Machine assembly: the view arrives folded (translated + scaled) and
+    // unfolds into place; dissolving reverses before removal/dismiss.
+    // One-shot animators only — no repeating work, no battery cost.
 
     /** Panel assembles into place: slide up + unfold from 92% + fade. */
     static void assembleIn(View v, long delayMs) {
@@ -113,7 +279,7 @@ final class HorizonsKit {
         v.setTranslationY(dp(14));
         v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
             .setDuration(240).setStartDelay(delayMs)
-            .setInterpolator(new DecelerateInterpolator(1.35f))
+            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.35f))
             .start();
     }
 
@@ -123,16 +289,16 @@ final class HorizonsKit {
         v.setTranslationX(fromLeft ? dp(-18) : dp(18));
         v.animate().alpha(1f).translationX(0f)
             .setDuration(210).setStartDelay(delayMs)
-            .setInterpolator(new DecelerateInterpolator(1.4f))
+            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f))
             .start();
     }
 
     /** Play button "charging" pulse: quick overshoot settle, no repeat. */
     static void chargePulse(View v) {
         v.animate().scaleX(1.15f).scaleY(1.15f).setDuration(90)
-            .setInterpolator(new AccelerateInterpolator())
+            .setInterpolator(new android.view.animation.AccelerateInterpolator())
             .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).setDuration(220)
-                .setInterpolator(new OvershootInterpolator(1.8f)).start())
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.8f)).start())
             .start();
     }
 
@@ -140,7 +306,7 @@ final class HorizonsKit {
     static void pressSink(View v, boolean pressed) {
         v.animate().scaleX(pressed ? 0.96f : 1f).scaleY(pressed ? 0.96f : 1f)
             .setDuration(pressed ? 70 : 180)
-            .setInterpolator(new DecelerateInterpolator(1.6f))
+            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
             .start();
     }
 
@@ -148,7 +314,7 @@ final class HorizonsKit {
     static void disassemble(View v, Runnable after) {
         v.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).translationY(dp(10))
             .setDuration(170)
-            .setInterpolator(new AccelerateInterpolator(1.3f))
+            .setInterpolator(new android.view.animation.AccelerateInterpolator(1.3f))
             .withEndAction(after)
             .start();
     }
@@ -161,21 +327,6 @@ final class HorizonsKit {
         v.setLetterSpacing(0.22f);
         v.setTypeface(android.graphics.Typeface.MONOSPACE);
         v.setTextColor(color);
-    }
-
-    /**
-     * Applies the HUD window look to a dialog: transparent backdrop, dim,
-     * resize mode; the caller still sets layout width/height.
-     */
-    static void hudWindow(Dialog d, float dim) {
-        Window w = d.getWindow();
-        if (w == null) return;
-        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
-            android.graphics.Color.TRANSPARENT));
-        w.setDimAmount(dim);
-        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
     }
 
     static int dp(float value) {

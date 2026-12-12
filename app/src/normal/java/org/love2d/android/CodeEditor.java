@@ -327,6 +327,7 @@ final class CodeEditor {
         view.addView(footer, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        applyHudChrome();
     }
 
     /** Refresh localized editor chrome without replacing the document. */
@@ -1098,5 +1099,107 @@ final class CodeEditor {
             drawable.setStroke(Math.max(1, dp(1)), Workspace.COLOR_BORDER);
         }
         return drawable;
+    }
+
+    // ------------------------------------------------------------------
+    // Mark-IV HUD: crosshair frame, footer micro-caps, extra keys row
+    // ------------------------------------------------------------------
+
+    private Runnable runAction;
+
+    /** Registers the Run action used by the HUD extra-keys row. */
+    void setRunAction(Runnable action) {
+        runAction = action;
+    }
+
+    /** Moves the caret left/right without reaching across the screen. */
+    void moveCaret(int delta) {
+        try {
+            int pos = soraInput.getCursor().getLeft();
+            int target = Math.max(0, Math.min(soraInput.getText().length(), pos + delta));
+            if (target == pos) return;
+            io.github.rosemoe.sora.text.CharPosition cp =
+                soraInput.getText().getIndexer().getCharPosition(target);
+            soraInput.setSelection(cp.line, cp.column, false);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Types a snippet at the caret (brackets, operators, indent). */
+    void typeText(String s) {
+        try {
+            int pos = soraInput.getCursor().getLeft();
+            soraInput.getText().insert(pos, s);
+            io.github.rosemoe.sora.text.CharPosition cp =
+                soraInput.getText().getIndexer().getCharPosition(pos + s.length());
+            soraInput.setSelection(cp.line, cp.column, false);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Termux-style extra keys: caret arrows first, then code punctuation. */
+    private View buildExtraKeys() {
+        android.widget.HorizontalScrollView scroller =
+            new android.widget.HorizontalScrollView(activity);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setHorizontalFadingEdgeEnabled(false);
+        scroller.setBackgroundColor(Workspace.isLightTheme()
+            ? Workspace.COLOR_FIELD : 0xFF14161D);
+
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(6), dp(4), dp(6), dp(4));
+
+        // Caret arrows — the user's main ask (move the typer, Termux style).
+        key(row, "\u25C0", Workspace.COLOR_FOLDER, () -> moveCaret(-1));
+        key(row, "\u25B6", Workspace.COLOR_FOLDER, () -> moveCaret(1));
+        // Code punctuation, straight from the Mark-IV reference bar.
+        String[] keys = {"{", "}", "(", ")", "[", "]", "=", ":", ".", ",", "\""};
+        for (String s : keys) key(row, s, Workspace.COLOR_TEXT, () -> typeText(s));
+        key(row, "tab", Workspace.COLOR_TEXT, () -> typeText("    "));
+        key(row, "run", Workspace.COLOR_FOLDER, () -> {
+            if (runAction != null) {
+                HorizonsKit.chargePulse(row);
+                runAction.run();
+            }
+        });
+
+        scroller.addView(row, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return scroller;
+    }
+
+    private void key(LinearLayout row, String label, int color, Runnable action) {
+        TextView k = new TextView(activity);
+        k.setText(label);
+        k.setTextSize(label.length() > 1 ? 11 : 14);
+        k.setGravity(Gravity.CENTER);
+        k.setTypeface(Typeface.MONOSPACE);
+        k.setTextColor(color);
+        k.setPadding(dp(12), 0, dp(12), 0);
+        k.setBackground(HorizonsKit.plate(Workspace.COLOR_FIELD, 3, true, false));
+        k.setClickable(true);
+        k.setOnClickListener(v -> action.run());
+        HorizonsKit.hudPress(k);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(30));
+        lp.leftMargin = dp(4);
+        row.addView(k, lp);
+    }
+
+    /** Decorates the editor chrome with HUD details (one-time, cheap). */
+    private void applyHudChrome() {
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            view.setForeground(HorizonsKit.crosshairFrame(0x55F5A623));
+        }
+        // Micro-caps signature between the footer controls and the close button.
+        TextView mark = new TextView(activity);
+        mark.setText("MARK-IV / OS // COMPILER");
+        HorizonsKit.microCaps(mark, Workspace.COLOR_FOLDER);
+        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(-2, -2);
+        footer.addView(mark, footer.indexOfChild(footerSpacer), markLp);
+        // Termux-style keys row right above the footer.
+        view.addView(buildExtraKeys(), new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 }

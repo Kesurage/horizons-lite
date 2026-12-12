@@ -131,7 +131,7 @@ final class HorizonsAi {
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(10), dp(10), dp(10), dp(8));
-        body.setBackground(box(Workspace.COLOR_PANEL, 22, false));
+        body.setBackground(HorizonsKit.plate(Workspace.COLOR_PANEL, 12, true, true));
         body.setClipToOutline(true);
 
         // header — skills (★), title, mode, settings (⚙), close (✕)
@@ -460,7 +460,7 @@ final class HorizonsAi {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(8), dp(6), dp(8), dp(6));
-        card.setBackground(box(Workspace.COLOR_PANEL, 14, true));
+        card.setBackground(HorizonsKit.plate(Workspace.COLOR_PANEL, 8, true, true));
         addItem(menu, card, "Attach current file to next message", () -> attachCurrentFile());
         addItem(menu, card, "Pick a project file…", () -> {
             if (host == null) return;
@@ -545,7 +545,7 @@ final class HorizonsAi {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(14), dp(14), dp(10));
-        card.setBackground(box(Workspace.COLOR_PANEL, 16, false));
+        card.setBackground(HorizonsKit.plate(Workspace.COLOR_PANEL, 10, true, false));
 
         TextView heading = text("Provider", 17, Workspace.COLOR_TEXT);
         heading.setTypeface(Typeface.DEFAULT_BOLD);

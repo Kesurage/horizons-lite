@@ -286,9 +286,10 @@ final class OverlayUi {
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(box(Workspace.COLOR_PANEL, 16, true));
+        card.setBackground(hudPlate(Workspace.COLOR_PANEL, 12, true));
         card.setPadding(dp(20), dp(18), dp(20), dp(14));
         card.setClickable(true);
+        HorizonsKit.assembleIn(card, 0);
 
         int logoId = activity.getResources().getIdentifier(
             "codelove_brand_logo", "drawable", activity.getPackageName());
@@ -583,5 +584,10 @@ final class OverlayUi {
             drawable.setStroke(Math.max(1, dp(1)), Workspace.COLOR_BORDER);
         }
         return drawable;
+    }
+
+    /** Mark-IV plate for dialog cards. */
+    private android.graphics.drawable.Drawable hudPlate(int fill, float cut, boolean brackets) {
+        return HorizonsKit.plate(fill, cut, true, brackets);
     }
 }
