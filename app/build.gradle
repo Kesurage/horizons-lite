@@ -121,13 +121,10 @@ android {
                 signingConfig signingConfigs.release
             }
 
-            // Install smoothly across old and new Android: v1 (JAR, API<24),
-            // v2 (7.0+), v3 (9.0+, key rotation). v4 is device-tied and
-            // skipped on purpose.
-            enableV1Signing true
-            enableV2Signing true
-            enableV3Signing true
-            enableV4Signing false
+            // v1/v2/v3 signing is applied by CI with apksigner after the
+            // build (AGP 9 removed the per-buildType scheme toggles).
+            // v1 (JAR, API<24), v2 (7.0+), v3 (9.0+, key rotation) —
+            // installs across old and new Android.
         }
     }
 

@@ -127,15 +127,26 @@ jobs:
         CODELOVE_RELEASE_KEY_ALIAS: horizons
         CODELOVE_RELEASE_KEY_PASSWORD: horizonslite2026
       run: bash ./gradlew assembleNormalRecordRelease
+    - name: Re-sign APK with v1+v2+v3 (all Android versions)
+      run: |
+        APK=$(find app/build/outputs/apk -name '*normal*release*.apk' | head -1)
+        test -s "$APK"
+        APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+        # AGP 9 dropped per-buildType scheme toggles; sign explicitly with
+        # v1 (JAR, API<24), v2 (7.0+), v3 (9.0+ key rotation). v4 is
+        # device-tied and skipped on purpose.
+        "$APKSIGNER" sign --ks signing/horizons-release.jks \
+          --ks-pass pass:horizonslite2026 --key-pass pass:horizonslite2026 \
+          --ks-key-alias horizons \
+          --v1-signing-enabled true --v2-signing-enabled true \
+          --v3-signing-enabled true --v4-signing-enabled false "$APK"
     - name: Locate and verify APK signature
       run: |
         APK=$(find app/build/outputs/apk -name '*normal*release*.apk' | head -1)
         test -s "$APK"
         echo "APK_PATH=$APK" >> "$GITHUB_ENV"
         APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-        # Install smoothly across old and new Android: require v1+v2+v3
-        # (v1 for API<24, v2 for 7.0+, v3 for 9.0+ key rotation) and a
-        # certificate valid 25+ years so updates keep installing.
+        # Require all three schemes so installs work across old and new Android.
         "$APKSIGNER" verify --print-certs "$APK" | head -5
         "$APKSIGNER" verify --verbose "$APK" 2>/dev/null | grep -E "Verified using v1|Verified using v2|Verified using v3"
         "$APKSIGNER" verify --print-certs "$APK" | grep "Valid until" | awk -F'until' '{print $2}'
