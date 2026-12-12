@@ -58,9 +58,12 @@ final class HorizonsAi {
         String projectTree();
         String currentFilePath();
         String currentFileContent();
-        void writeProjectFile(String relPath, String content);
+        /** Writes into the project (SAF-aware); false = write failed. */
+        boolean writeProjectFile(String relPath, String content);
         /** Reads a file inside the project; null when unreadable. */
         String readProjectFile(String relPath);
+        /** Opens the system picker, delivers (relative path, content). */
+        void pickFile(java.util.function.BiConsumer<String, String> onFile);
     }
 
     // ---------------------------------------------------------------- providers
@@ -279,6 +282,7 @@ final class HorizonsAi {
         dialog.setContentView(body);
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();
+        HorizonsKit.assembleIn(body, 0);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -297,7 +301,10 @@ final class HorizonsAi {
     }
 
     static void dismiss() {
-        if (dialog != null && dialog.isShowing()) dialog.dismiss();
+        if (dialog != null && dialog.isShowing()) {
+            final Dialog d = dialog;
+            HorizonsKit.disassemble(d.getWindow().getDecorView(), d::dismiss);
+        }
     }
 
     // ---------------------------------------------------------------- skills manager
@@ -455,6 +462,14 @@ final class HorizonsAi {
         card.setPadding(dp(8), dp(6), dp(8), dp(6));
         card.setBackground(box(Workspace.COLOR_PANEL, 14, true));
         addItem(menu, card, "Attach current file to next message", () -> attachCurrentFile());
+        addItem(menu, card, "Pick a project file…", () -> {
+            if (host == null) return;
+            host.pickFile((relPath, body) -> {
+                history.add(new String[]{"user",
+                    "[Attached file " + relPath + "]\n" + body});
+                bubble("user", "📎 attached " + relPath);
+            });
+        });
         addItem(menu, card, "Provider & model…", () -> showProviderPicker());
         addItem(menu, card, "Skills…", () -> showSkillsManager());
         addItem(menu, card, "Clear conversation", () -> {
@@ -469,6 +484,7 @@ final class HorizonsAi {
         menu.setContentView(card);
         menu.setCanceledOnTouchOutside(true);
         menu.show();
+        HorizonsKit.assembleIn(card, 0);
         Window w = menu.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -797,8 +813,11 @@ final class HorizonsAi {
                         pendingWrite = new String[]{path, content};
                         return "(write needs Full access — enable it or use a -- FILE: block)";
                     }
-                    ui(() -> host.writeProjectFile(path, content));
-                    return "written " + path + " (" + content.length() + " bytes)";
+                    boolean ok = host.writeProjectFile(path, content);
+                    return ok
+                        ? "written " + path + " (" + content.length() + " bytes)"
+                        : "(write FAILED for " + path + " — path invalid or SAF denied; "
+                          + "use a -- FILE: block instead)";
                 }
                 case "skill": {
                     String name = args.optString("name", "");
@@ -850,9 +869,23 @@ final class HorizonsAi {
         StringBuilder list = new StringBuilder();
         for (String[] b : blocks) list.append("  ").append(b[0]).append("  (").append(b[1].length()).append(" b)\n");
         if (lethal && host != null) {
-            for (String[] b : blocks) host.writeProjectFile(b[0], b[1]);
-            bubble("system", "Full access: wrote " + blocks.size() + " file(s):\n" + list
-                    + "Opened main file in the editor.");
+            int wrote = 0;
+            java.util.List<String> failed = new java.util.ArrayList<>();
+            for (String[] b : blocks) {
+                if (host.writeProjectFile(b[0], b[1])) wrote++;
+                else failed.add(b[0]);
+            }
+            String report = "Full access: wrote " + wrote + "/" + blocks.size() + " file(s):\n" + list;
+            if (!failed.isEmpty()) {
+                report += "\nFAILED (path invalid or SAF denied): " + String.join(", ", failed)
+                        + "\nUse the Apply buttons below instead.";
+            }
+            bubble("system", report);
+            if (!failed.isEmpty()) {
+                for (final String[] b : blocks) if (failed.contains(b[0])) offerApply(b[0], b[1]);
+            } else {
+                bubble("system", "Opened main file in the editor.");
+            }
         } else {
             bubble("system", "Proposed " + blocks.size() + " file(s):\n" + list);
             for (final String[] b : blocks) offerApply(b[0], b[1]);
@@ -862,9 +895,11 @@ final class HorizonsAi {
     private static void offerApply(final String path, final String content) {
         Button apply = smallButton("Apply " + path, Workspace.COLOR_FOLDER);
         apply.setOnClickListener(v -> {
-            if (host != null) host.writeProjectFile(path, content);
-            apply.setEnabled(false);
-            apply.setText("✓ " + path);
+            boolean ok = host != null && host.writeProjectFile(path, content);
+            apply.setEnabled(!ok);
+            apply.setText(ok ? "✓ " + path : "⚠ retry " + path);
+            if (!ok) bubble("system", "⚠ write failed for " + path
+                    + " — path invalid or SAF denied. Try a simpler path (main.lua).");
         });
         LinearLayout wrap = new LinearLayout(activity);
         wrap.setOrientation(LinearLayout.VERTICAL);

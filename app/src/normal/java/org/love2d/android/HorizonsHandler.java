@@ -63,7 +63,10 @@ final class HorizonsHandler {
         String currentFilePath();
         String currentFileContent();
         String readProjectFile(String relPath);
-        void writeProjectFile(String relPath, String content);
+        /** Writes into the project (SAF-aware); false = write failed. */
+        boolean writeProjectFile(String relPath, String content);
+        /** Opens the system picker, delivers (relative path, content). */
+        void pickFile(java.util.function.BiConsumer<String, String> onFile);
         List<String> assetNames();
     }
 
@@ -73,7 +76,8 @@ final class HorizonsHandler {
     static final int TASK_TALK = 0;
     static final int TASK_FIX = 1;
     static final int TASK_ASSETS = 2;
-    private static final String[] TASK_LABELS = {"TALK", "FIX", "ASSETS"};
+    static final int TASK_AUTO = 3;
+    private static final String[] TASK_LABELS = {"TALK", "FIX", "ASSETS", "AUTO"};
     private static final String PREFS = "horizons_handler";
     private static final int HISTORY_MAX = 24;
     private static final int READ_ROUNDS_MAX = 3;
@@ -231,7 +235,7 @@ final class HorizonsHandler {
         LinearLayout rowIn = new LinearLayout(activity);
         rowIn.setOrientation(LinearLayout.HORIZONTAL);
         rowIn.setGravity(Gravity.BOTTOM);
-        rowIn.addView(iconButton("+", v -> attachCurrentFile()), iconParams());
+        rowIn.addView(iconButton("+", v -> showAttachMenu()), iconParams());
         taskPill = smallButton(taskLabel(), Workspace.COLOR_FOLDER);
         taskPill.setOnClickListener(v -> cycleTask());
         LinearLayout.LayoutParams taskLp = new LinearLayout.LayoutParams(-2, dp(34));
@@ -265,6 +269,7 @@ final class HorizonsHandler {
         dialog.setContentView(body);
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();
+        HorizonsKit.assembleIn(body, 0);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -284,7 +289,14 @@ final class HorizonsHandler {
 
     static void dismiss() {
         if (modelSheet != null && modelSheet.isShowing()) modelSheet.dismiss();
-        if (dialog != null && dialog.isShowing()) dialog.dismiss();
+        if (dialog != null && dialog.isShowing()) {
+            final Dialog d = dialog;
+            HorizonsKit.disassemble(d.getWindow().getDecorView(), () -> {
+                d.dismiss();
+                dialog = null;
+            });
+            return;
+        }
         dialog = null;
     }
 
@@ -325,6 +337,34 @@ final class HorizonsHandler {
             return "Deep reasoning · complex multi-file builds · web search";
         }
         return "Custom Gemini model · general agent · web search (if supported)";
+    }
+
+    /**
+     * AUTO model choice: FIX/error-like questions and quick lookups go to the
+     * lightest model, deep multi-file builds to the strongest one (a Gemini
+     * Pro if the user added one), otherwise the default flash-lite.
+     */
+    private static String autoModelFor(String question) {
+        List<String> models = modelIds();
+        String q = question == null ? "" : question.toLowerCase(java.util.Locale.ROOT);
+        boolean errorish = q.contains("error") || q.contains("not working")
+                || q.contains("crash") || q.contains("fix") || q.contains("bug")
+                || q.contains("nil") || q.contains("wrong");
+        boolean deep = q.contains("build") || q.contains("create") || q.contains("design")
+                || q.contains("implement") || q.contains("framework") || q.contains("scene")
+                || q.contains("project") || q.length() > 240;
+        String pro = null, flash = null, gemma = null;
+        for (String m : models) {
+            String low = m.toLowerCase(java.util.Locale.ROOT);
+            if (low.contains("pro") && pro == null) pro = m;
+            else if ((low.contains("flash") || low.contains("lite")) && flash == null) flash = m;
+            else if (low.contains("gemma") && gemma == null) gemma = m;
+        }
+        if (deep && pro != null) return pro;
+        if (deep && flash != null) return flash;
+        if (errorish && gemma != null) return gemma;
+        if (flash != null) return flash;
+        return models.get(0);
     }
 
     private static boolean supportsWeb(String id) {
@@ -463,9 +503,12 @@ final class HorizonsHandler {
         } else if (task == TASK_FIX) {
             note = "FIX — error detection: paste an error or attach a file (＋), get "
                 + "diagnosis and -- FILE: patches.";
-        } else {
+        } else if (task == TASK_ASSETS) {
             note = "ASSETS — asset management: inventory, naming, loading snippets "
                 + "(flash-lite handles this best).";
+        } else {
+            note = "AUTO — the handler picks the right mode per message (talk / fix / assets) "
+                + "and the best model from your list, automatically.";
         }
         bubble("system", note);
     }
@@ -493,6 +536,54 @@ final class HorizonsHandler {
             ? View.GONE : View.VISIBLE);
     }
 
+    /** Attach menu: current file, any file from the project (picker), or clear chat. */
+    private static void showAttachMenu() {
+        final Dialog menu = new CodeLoveNotice.HostDialog(activity);
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(8), dp(6), dp(8), dp(6));
+        card.setBackground(HorizonsKit.chamfer(Workspace.COLOR_PANEL, 4, 14, true));
+        addMenuItem(menu, card, "Attach current file", () -> attachCurrentFile());
+        addMenuItem(menu, card, "Pick a project file…", () -> {
+            if (host == null) return;
+            host.pickFile((relPath, body) -> {
+                history.add(new String[]{"user",
+                    "[Attached file " + relPath + "]\n" + body});
+                bubble("user", "📎 attached " + relPath);
+            });
+        });
+        addMenuItem(menu, card, "Clear conversation", () -> {
+            history.clear();
+            chatList.removeAllViews();
+            chatList.addView(emptyState);
+            bubble("system", "Conversation cleared.");
+        });
+        menu.setContentView(card);
+        menu.setCanceledOnTouchOutside(true);
+        menu.show();
+        HorizonsKit.assembleIn(card, 0);
+        Window w = menu.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setDimAmount(0.35f);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
+    }
+
+    private static void addMenuItem(final Dialog menu, LinearLayout card,
+            String label, Runnable action) {
+        TextView item = new TextView(activity);
+        item.setText(label);
+        item.setTextSize(15);
+        item.setTextColor(Workspace.COLOR_TEXT);
+        item.setPadding(dp(16), 0, dp(16), 0);
+        item.setOnClickListener(v -> {
+            if (menu.isShowing()) menu.dismiss();
+            action.run();
+        });
+        card.addView(item, new LinearLayout.LayoutParams(-1, dp(44)));
+    }
+
     private static void attachCurrentFile() {
         if (host == null) return;
         String path = host.currentFilePath();
@@ -511,7 +602,11 @@ final class HorizonsHandler {
         sb.append("You are the Horizon-Lite handler: the everyday AI inside a Lua/LÖVE ")
           .append("game studio for Android. Same engine knowledge as the main agent, ")
           .append("optimized for quick, concrete answers.\n");
-        if (task == TASK_FIX) {
+        if (task == TASK_AUTO) {
+            sb.append("TASK: auto. Choose the right stance yourself from the message: ")
+              .append("explain/plan (talk), error-fix, or asset management. Say which stance ")
+              .append("you chose in one first line like [mode: fix].\n");
+        } else if (task == TASK_FIX) {
             sb.append("TASK: error detection and fixing. Find syntax errors, nil-index ")
               .append("risks, wrong LÖVE API usage (LÖVE 11.5, LuaJIT 5.1 — no Lua 5.2+), ")
               .append("logic bugs and performance traps. Format each issue as: file — ")
@@ -570,9 +665,14 @@ final class HorizonsHandler {
         running = true;
         stopRequested = false;
         lastQuestion = question;
+        if (task == TASK_AUTO) {
+            model = autoModelFor(question);
+            prefs().edit().putString("model", model).apply();
+            refreshStrip();
+        }
         status.setText(taskLabel() + " · " + modelShortLabel() + " …");
 
-        runRound(apiKey, web, 0, new StringBuilder());
+        runRound(apiKey, webSearchOn(), 0, new StringBuilder());
     }
 
     /**
@@ -768,10 +868,11 @@ final class HorizonsHandler {
         for (final String[] entry : files) {
             Button apply = smallButton("Apply " + entry[0], Workspace.COLOR_IMAGE);
             apply.setOnClickListener(v -> {
-                if (host == null) return;
-                host.writeProjectFile(entry[0], entry[1]);
-                apply.setEnabled(false);
-                apply.setText("✓ " + entry[0]);
+                boolean ok = host != null && host.writeProjectFile(entry[0], entry[1]);
+                apply.setEnabled(!ok);
+                apply.setText(ok ? "✓ " + entry[0] : "⚠ retry " + entry[0]);
+                if (!ok) bubble("system", "⚠ write failed for " + entry[0]
+                        + " — path invalid or SAF denied.");
             });
             LinearLayout wrap = new LinearLayout(activity);
             wrap.setOrientation(LinearLayout.VERTICAL);

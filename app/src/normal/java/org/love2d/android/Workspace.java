@@ -59,8 +59,11 @@ public final class Workspace {
     private static final String TAG = "CodeLove";
     private static final int REQUEST_ADD_PROJECT_TREE = 4102;
     private static final int REQUEST_IMPORT_LOVE_FILE = 4190;
+    private static final int REQUEST_AI_ATTACH_FILE = 4195;
     private static final int REQUEST_IMPORT_LOVE_DESTINATION = 4191;
     private Uri pendingLoveImport;
+    /** Pending AI attach picker callback (rel path delivered on result). */
+    private java.util.function.Consumer<String> aiAttachCallback;
     private String pendingLoveName;
     private boolean importingLove;
     private static final String PREF_WORKSPACE_ORIENTATION = "workspace_orientation";
@@ -385,13 +388,8 @@ public final class Workspace {
     }
 
     private GradientDrawable box(int color, int radiusDp, boolean border) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(dp(radiusDp));
-        if (border) {
-            drawable.setStroke(Math.max(1, dp(1)), COLOR_BORDER);
-        }
-        return drawable;
+        // Mark-IV plate: cut-corner octagon geometry from the HUD reference.
+        return HorizonsKit.chamfer(color, 4, radiusDp, border);
     }
 
     // ------------------------------------------------------------------
@@ -443,6 +441,8 @@ public final class Workspace {
         bindAppearance(() -> panel.setBackground(box(COLOR_PANEL, 0, false)));
         panel.setPadding(dp(12), dp(12), dp(12), dp(12));
 
+        panel.addView(buildHudStrip(), new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         panel.addView(buildHeader(), new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -490,14 +490,19 @@ public final class Workspace {
 
         // Play no topo do editor, inclusive com a area vazia e nenhum arquivo aberto.
         // A acao e a mesma do Play original, sem salvar arquivos automaticamente.
-        headerPlayIcon = appearanceIcon(WorkspaceIconView.PLAY, () -> COLOR_TEXT);
+        headerPlayIcon = appearanceIcon(WorkspaceIconView.PLAY, () -> COLOR_ACCENT_TEXT);
         headerPlayButton = new LinearLayout(activity);
         headerPlayButton.setGravity(Gravity.CENTER);
-        bindAppearance(() -> headerPlayButton.setBackground(box(COLOR_FIELD, 10, false)));
+        bindAppearance(() -> headerPlayButton.setBackground(
+            HorizonsKit.glowRing(COLOR_FIELD, 0x2EF5A623)));
         headerPlayButton.addView(headerPlayIcon,
             new LinearLayout.LayoutParams(dp(20), dp(20)));
         bindLanguage(() -> setButtonHint(headerPlayButton, activity.getString(R.string.cl_run_project)));
-        headerPlayButton.setOnClickListener(v -> togglePlayback());
+        headerPlayButton.setOnClickListener(v -> {
+            HorizonsKit.chargePulse(headerPlayButton);
+            togglePlayback();
+        });
+        pressScale(headerPlayButton);
 
         placeholder = buildPlaceholder();
 
@@ -721,17 +726,45 @@ public final class Workspace {
         return header;
     }
 
-    /** HUD press feedback: shrink on touch, spring back on release. */
+    /**
+     * Mark-IV HUD strip: amber gradient accent bar with micro-caps status
+     * text ("SYS:ONLINE // PROJECT"), echoing the reference screenshots.
+     */
+    private View buildHudStrip() {
+        LinearLayout strip = new LinearLayout(activity);
+        strip.setOrientation(LinearLayout.VERTICAL);
+
+        View bar = new View(activity);
+        bindAppearance(() -> bar.setBackground(
+            HorizonsKit.accentBar(COLOR_FOLDER, 0x66F5A623, 3)));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, dp(2)));
+        strip.addView(bar, barLp);
+
+        TextView sys = new TextView(activity);
+        bindAppearance(() -> HorizonsKit.microCaps(sys, COLOR_FOLDER));
+        sys.setText("SYS:ONLINE // RUNTIME LÖVE 11.5 // LUA");
+        sys.setPadding(dp(12), dp(3), dp(12), dp(3));
+        strip.addView(sys, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return strip;
+    }
+
+    /**
+     * HUD press feedback — stateless and cheap: one animation per gesture
+     * (down and up only), no interpolator allocation per frame, and it
+     * never fights scroll containers (events outside the view cancel).
+     */
     private static void pressScale(View view) {
         view.setOnTouchListener((android.view.View v, android.view.MotionEvent event) -> {
             switch (event.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
-                    v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).start();
+                    v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start();
                     break;
                 case android.view.MotionEvent.ACTION_UP:
                 case android.view.MotionEvent.ACTION_CANCEL:
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(140)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.5f))
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(200)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.4f))
                         .start();
                     break;
             }
@@ -2727,6 +2760,22 @@ public final class Workspace {
                                      int resultCode, Intent data) {
         // AI skill imports (zip / folder) are handled by the assistant itself.
         if (HorizonsAi.handleSkillImportResult(requestCode, resultCode, data)) return;
+        if (requestCode == REQUEST_AI_ATTACH_FILE) {
+            Workspace workspace = currentInstance;
+            if (workspace != null && workspace.aiAttachCallback != null
+                    && resultCode == android.app.Activity.RESULT_OK && data != null
+                    && data.getData() != null) {
+                java.util.function.Consumer<String> cb = workspace.aiAttachCallback;
+                workspace.aiAttachCallback = null;
+                Uri uri = data.getData();
+                String rel = uri.getLastPathSegment();
+                if (rel != null && rel.contains(":")) rel = rel.substring(rel.indexOf(':') + 1);
+                if (rel == null) rel = "";
+                final String path = rel;
+                workspace.activity.runOnUiThread(() -> cb.accept(path));
+            }
+            return;
+        }
         if (requestCode == REQUEST_IMPORT_LOVE_FILE || requestCode == REQUEST_IMPORT_LOVE_DESTINATION) {
             Workspace workspace = currentInstance;
             if (workspace != null && workspace.activity == activity && !workspace.disposed) {
@@ -3283,16 +3332,27 @@ public final class Workspace {
                     return null;
                 }
             }
-            @Override public void writeProjectFile(String relPath, String content) {
+            @Override public boolean writeProjectFile(String relPath, String content) {
                 File project = activeProject;
-                if (project == null) return;
+                if (project == null) return false;
                 File file = createRelativeFile(project, relPath, content);
-                if (file != null) {
-                    activity.runOnUiThread(() -> {
-                        renderTree();
-                        openInEditor(file);
-                    });
-                }
+                if (file == null) return false;
+                activity.runOnUiThread(() -> {
+                    renderTree();
+                    openInEditor(file);
+                });
+                return true;
+            }
+            @Override public void pickFile(java.util.function.BiConsumer<String, String> onFile) {
+                pickProjectFileThen(relPath -> {
+                    File f = activeProject == null ? null : resolveRelativeFile(activeProject, relPath);
+                    String body = null;
+                    try {
+                        body = f == null ? null : readFileForAi(f);
+                    } catch (Exception ignored) {
+                    }
+                    if (body != null) onFile.accept(relPath, body);
+                });
             }
         };
         HorizonsAi.show(activity, host);
@@ -3331,16 +3391,27 @@ public final class Workspace {
                     return null;
                 }
             }
-            @Override public void writeProjectFile(String relPath, String content) {
+            @Override public boolean writeProjectFile(String relPath, String content) {
                 File project = activeProject;
-                if (project == null) return;
+                if (project == null) return false;
                 File file = createRelativeFile(project, relPath, content);
-                if (file != null) {
-                    activity.runOnUiThread(() -> {
-                        renderTree();
-                        openInEditor(file);
-                    });
-                }
+                if (file == null) return false;
+                activity.runOnUiThread(() -> {
+                    renderTree();
+                    openInEditor(file);
+                });
+                return true;
+            }
+            @Override public void pickFile(java.util.function.BiConsumer<String, String> onFile) {
+                pickProjectFileThen(relPath -> {
+                    File f = activeProject == null ? null : resolveRelativeFile(activeProject, relPath);
+                    String body = null;
+                    try {
+                        body = f == null ? null : readFileForAi(f);
+                    } catch (Exception ignored) {
+                    }
+                    if (body != null) onFile.accept(relPath, body);
+                });
             }
             @Override public java.util.List<String> assetNames() {
                 java.util.List<String> out = new java.util.ArrayList<>();
@@ -3351,6 +3422,21 @@ public final class Workspace {
             }
         };
         HorizonsHandler.show(activity, host);
+    }
+
+    /** SAF-aware attach picker for the AI panels: pick any file in the project. */
+    private void pickProjectFileThen(java.util.function.Consumer<String> onPath) {
+        try {
+            aiAttachCallback = onPath;
+            android.content.Intent i = new android.content.Intent(
+                android.content.Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            activity.startActivityForResult(i, REQUEST_AI_ATTACH_FILE);
+        } catch (Exception e) {
+            aiAttachCallback = null;
+            toast("file picker unavailable");
+        }
     }
 
     /** Collects media/asset file names inside the project (handler context). */
