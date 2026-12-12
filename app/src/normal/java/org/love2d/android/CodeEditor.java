@@ -1129,7 +1129,9 @@ final class CodeEditor {
     void typeText(String s) {
         try {
             int pos = soraInput.getCursor().getLeft();
-            soraInput.getText().insert(pos, s);
+            io.github.rosemoe.sora.text.CharPosition at =
+                soraInput.getText().getIndexer().getCharPosition(pos);
+            soraInput.getText().insert(at.line, at.column, s);
             io.github.rosemoe.sora.text.CharPosition cp =
                 soraInput.getText().getIndexer().getCharPosition(pos + s.length());
             soraInput.setSelection(cp.line, cp.column, false);

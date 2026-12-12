@@ -68,7 +68,7 @@ final class HorizonsKit {
 
     // ------------------------------------------------------ PlateDrawable
 
-    private static final class PlateDrawable extends Drawable {
+    private static class PlateDrawable extends Drawable {
         final int fill;
         final float chamfer;
         final boolean border, brackets;
@@ -264,6 +264,24 @@ final class HorizonsKit {
         int g = Math.round(ag + (bg - ag) * t);
         int bl = Math.round(ab + (bb - ab) * t);
         return (a & 0xFF000000) | (r << 16) | (g << 8) | bl;
+    }
+
+    /** Quick helper: attach press feedback (HUD sink + spring). */
+    static void hudPress(View v) {
+        v.setOnTouchListener((View view, android.view.MotionEvent event) -> {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    view.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start();
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(200)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.4f))
+                        .start();
+                    break;
+            }
+            return false;
+        });
     }
 
     // ----------------------------------------------------------- animations
