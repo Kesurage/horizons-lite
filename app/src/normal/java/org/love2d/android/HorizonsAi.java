@@ -877,6 +877,11 @@ final class HorizonsAi {
     private static final java.util.regex.Pattern FILE_BLOCK =
             java.util.regex.Pattern.compile("--\\s*FILE:\\s*([^\\n]+)\\n");
 
+    /** Engine reference shared with the handler (same knowledge, lighter call). */
+    static String frameworkDoc() {
+        return FRAMEWORK_DOC;
+    }
+
     static List<String[]> parseFileBlocks(String reply) {
         List<String[]> out = new ArrayList<>();
         if (reply == null) return out;
@@ -1150,6 +1155,11 @@ final class HorizonsAi {
         text.setPadding(dp(12), dp(10), dp(12), dp(10));
         wrap.addView(text, bLp);
         chatList.addView(wrap, wrapLp);
+        wrap.setAlpha(0f);
+        wrap.setTranslationY(dp(10));
+        wrap.animate().alpha(1f).translationY(0f).setDuration(190)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+            .start();
         chatScroll.post(() -> chatScroll.fullScroll(ScrollView.FOCUS_DOWN));
     }
 

@@ -30,21 +30,28 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * AI handler — the quick, Gemini-only companion to the main assistant.
+ * AI handler — the everyday chat line of the Horizon-Lite AI. Same functions
+ * as the main agent (talk, file reads, -- FILE: writes, framework knowledge,
+ * web search) but optimized into a lighter, Gemini-only call:
  *
- * Same sheet structure as HorizonsAi, deliberately simpler:
- * - one provider (Gemini API), one key, no agent tool loop
- * - three models: gemini-3.5-flash-lite (assets + web), gemma-4-26b-a4b-it
- *   and gemma-4-31b-it (error detection & code fixes)
- * - two tasks: Fix (find errors, propose concrete fixes as -- FILE: blocks)
- *   and Assets (inventory/organize game assets)
- * - optional web search via Gemini's google_search grounding (flash-lite)
+ * - strictly one provider (Gemini API key required — the ⚙ sheet has only
+ *   the key, the web-search toggle and the model list)
+ * - task chips: TALK (generic multi-task agent) / FIX (error detection +
+ *   patches) / ASSETS (asset management)
+ * - model list is user-editable: ships with gemini-3.5-flash-lite,
+ *   gemma-4-26b-a4b-it and gemma-4-31b-it; any Gemini model id can be added,
+ *   and the MODELS sheet shows what each model can do
+ * - replies may request files with `READ: <path>` lines — the handler reads
+ *   them from the project and continues the call (up to 3 rounds)
+ * - `-- FILE:` blocks get one-tap Apply buttons like the agent
  *
- * Every request carries the project tree, the open file and attachments as
- * context, so "check this for errors" works in one tap.
+ * Separate chat session from the main agent; both share the engine knowledge
+ * (HorizonsAi.frameworkDoc) and the patch parser (HorizonsAi.parseFileBlocks).
  */
 final class HorizonsHandler {
     private HorizonsHandler() {}
@@ -55,29 +62,21 @@ final class HorizonsHandler {
         String projectTree();
         String currentFilePath();
         String currentFileContent();
-        /** Reads a file inside the project; null when unreadable. */
         String readProjectFile(String relPath);
         void writeProjectFile(String relPath, String content);
-        /** Relative names of media/asset files in the project. */
         List<String> assetNames();
     }
 
-    static final String[] MODELS = {
+    static final String[] DEFAULT_MODELS = {
         "gemini-3.5-flash-lite", "gemma-4-26b-a4b-it", "gemma-4-31b-it"
     };
-    static final String[] MODEL_LABELS = {
-        "Gemini 3.5 Flash Lite", "Gemma 4 26B A4B IT", "Gemma 4 31B IT"
-    };
-    /** flash-lite handles assets + web search; the Gemmas fix and detect. */
-    private static final boolean[] MODEL_WEB = { true, false, false };
-    private static final int[] MODEL_DEFAULT_TASK = { 1, 0, 0 }; // assets, fix, fix
-
-    static final int TASK_FIX = 0;
-    static final int TASK_ASSETS = 1;
-    private static final String[] TASK_LABELS = { "FIX", "ASSETS" };
-
+    static final int TASK_TALK = 0;
+    static final int TASK_FIX = 1;
+    static final int TASK_ASSETS = 2;
+    private static final String[] TASK_LABELS = {"TALK", "FIX", "ASSETS"};
     private static final String PREFS = "horizons_handler";
-    private static final int HISTORY_MAX = 20;
+    private static final int HISTORY_MAX = 24;
+    private static final int READ_ROUNDS_MAX = 3;
 
     private static Activity activity;
     private static Host host;
@@ -94,38 +93,47 @@ final class HorizonsHandler {
     private static EditText keyField;
     private static CheckBox webBox;
     private static TextView keyDot;
-    private static TextView webFlagView;
+    private static TextView webFlag;
+    private static LinearLayout modelList;
 
-    private static String model = MODELS[0];
-    private static int task = TASK_FIX;
+    private static String model;
+    private static int task = TASK_TALK;
     private static boolean running;
     private static volatile boolean stopRequested;
-    private static final List<String[]> history = new ArrayList<>(); // {role, content}
+    private static final List<String[]> history = new ArrayList<>();
+    private static String lastQuestion;
+    private static Dialog modelSheet;
 
     // ---------------------------------------------------------------- sheet
     static void show(Activity a, Host h) {
         if (a.isFinishing() || a.isDestroyed()) return;
         activity = a;
         host = h;
-        android.content.SharedPreferences prefs = a.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
-        model = prefs.getString("model", MODELS[0]);
-        task = prefs.getInt("task", TASK_FIX);
+        android.content.SharedPreferences prefs = prefs();
+        model = prefs.getString("model", DEFAULT_MODELS[0]);
+        if (!modelIds().contains(model)) model = DEFAULT_MODELS[0];
+        task = prefs.getInt("task", TASK_TALK);
 
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(10), dp(10), dp(10), dp(8));
-        body.setBackground(box(Workspace.COLOR_PANEL, 22, false));
+        body.setBackground(box(Workspace.COLOR_PANEL, 20, false));
         body.setClipToOutline(true);
 
-        // header — title, task chip, settings (⚙), close (✕)
+        // header — micro-caps brand, task chip, settings, close
         LinearLayout head = new LinearLayout(activity);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("Handler", 17, Workspace.COLOR_TEXT);
+        LinearLayout brandCol = new LinearLayout(activity);
+        brandCol.setOrientation(LinearLayout.VERTICAL);
+        brandCol.addView(microCaps("HANDLER // GM"));
+        TextView title = new TextView(activity);
+        title.setText("AI Handler");
+        title.setTextSize(17);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, -2, 1f);
-        titleLp.leftMargin = dp(6);
-        head.addView(title, titleLp);
+        title.setTextColor(Workspace.COLOR_TEXT);
+        brandCol.addView(title);
+        head.addView(brandCol, new LinearLayout.LayoutParams(0, -2, 1f));
         head.addView(iconButton(taskLabel(), v -> cycleTask()), iconParams());
         head.addView(iconButton("⚙", v -> toggleSettings()), iconParams());
         head.addView(iconButton("✕", v -> dismiss()), iconParams());
@@ -139,28 +147,27 @@ final class HorizonsHandler {
         strip.setBackground(box(Workspace.COLOR_FIELD, 10, false));
         LinearLayout.LayoutParams stripLp = new LinearLayout.LayoutParams(-1, -2);
         stripLp.bottomMargin = dp(8);
-        modelPill = smallButton(modelLabel(), Workspace.COLOR_FIELD);
-        modelPill.setOnClickListener(v -> cycleModel());
-        strip.addView(modelPill, new LinearLayout.LayoutParams(-2, -2));
+        modelPill = smallButton(modelShortLabel(), Workspace.COLOR_FOLDER);
+        modelPill.setOnClickListener(v -> showModelSheet());
+        strip.addView(modelPill, new LinearLayout.LayoutParams(-2, dp(30)));
         keyDot = text("", 11, Workspace.COLOR_MUTED);
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(-2, -2);
         dotLp.leftMargin = dp(8);
         strip.addView(keyDot, dotLp);
         TextView spacer = new TextView(activity);
         strip.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        webFlagView = text(webSearchOn() ? "WEB" : "LOCAL", 10, Workspace.COLOR_MUTED);
-        webFlagView.setTypeface(Typeface.DEFAULT_BOLD);
-        webFlagView.setLetterSpacing(0.08f);
-        strip.addView(webFlagView, new LinearLayout.LayoutParams(-2, -2));
+        webFlag = microCaps(webSearchOn() ? "WEB" : "LOCAL");
+        strip.addView(webFlag, new LinearLayout.LayoutParams(-2, -2));
         body.addView(strip, stripLp);
 
-        // settings sheet — strictly the Gemini key + web search toggle
+        // settings sheet — Gemini key + web search (strictly Gemini)
         settingsSheet = new LinearLayout(activity);
         settingsSheet.setOrientation(LinearLayout.VERTICAL);
+        settingsSheet.addView(microCaps("GEMINI API"), rowParams());
         keyField = field("Gemini API key", true);
         settingsSheet.addView(keyField, rowParams());
         webBox = new CheckBox(activity);
-        webBox.setText("Web search (Gemini 3.5 Flash Lite only)");
+        webBox.setText("Web search (grounding — non-Gemma models)");
         webBox.setTextColor(Workspace.COLOR_MUTED);
         webBox.setTextSize(12);
         webBox.setChecked(prefs.getBoolean("web", false));
@@ -179,32 +186,34 @@ final class HorizonsHandler {
         emptyState = new LinearLayout(activity);
         emptyState.setOrientation(LinearLayout.VERTICAL);
         emptyState.setGravity(Gravity.CENTER_HORIZONTAL);
-        emptyState.setPadding(0, dp(36), 0, dp(36));
+        emptyState.setPadding(0, dp(34), 0, dp(34));
         TextView mark = text("◈", 40, Workspace.COLOR_FOLDER);
         mark.setGravity(Gravity.CENTER);
         emptyState.addView(mark);
-        TextView welcome = text("What should I check?", 20, Workspace.COLOR_TEXT);
+        TextView welcome = text("Everyday AI, same engine.", 19, Workspace.COLOR_TEXT);
         welcome.setTypeface(Typeface.DEFAULT_BOLD);
         welcome.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(-1, -2);
         wLp.topMargin = dp(12);
         emptyState.addView(welcome, wLp);
-        TextView sub = text("FIX finds errors and proposes patches — ASSETS manages\n"
-                + "your game files. Gemini key required (⚙).",
+        TextView sub = text("TALK — generic agent multi-task\n"
+                + "FIX — error checks with one-tap patches\n"
+                + "ASSETS — organize your game files\n"
+                + "Gemini key required (⚙) · models editable (model pill)",
                 12, Workspace.COLOR_MUTED);
         sub.setGravity(Gravity.CENTER);
+        sub.setLineSpacing(0f, 1.25f);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(-1, -2);
         sLp.topMargin = dp(8);
         emptyState.addView(sub, sLp);
         chatList.addView(emptyState);
 
-        // session persists across reopen
-        for (String[] m : history) bubble(m[0], m[1]);
+        for (String[] m : history) bubble(m[0], m[1], false);
 
         status = text("", 11, Workspace.COLOR_MUTED);
         body.addView(status, rowParams());
 
-        // composer — attach (+), task pill, model handled in strip, send (↑)
+        // composer — attach (+), task pill, send/stop (↑)
         LinearLayout composer = new LinearLayout(activity);
         composer.setOrientation(LinearLayout.VERTICAL);
         composer.setPadding(dp(14), dp(10), dp(14), dp(12));
@@ -223,20 +232,20 @@ final class HorizonsHandler {
         rowIn.setOrientation(LinearLayout.HORIZONTAL);
         rowIn.setGravity(Gravity.BOTTOM);
         rowIn.addView(iconButton("+", v -> attachCurrentFile()), iconParams());
-        taskPill = smallButton(taskLabel(), Workspace.COLOR_FIELD);
+        taskPill = smallButton(taskLabel(), Workspace.COLOR_FOLDER);
         taskPill.setOnClickListener(v -> cycleTask());
         LinearLayout.LayoutParams taskLp = new LinearLayout.LayoutParams(-2, dp(34));
         taskLp.leftMargin = dp(4);
         rowIn.addView(taskPill, taskLp);
         TextView spacer2 = new TextView(activity);
         rowIn.addView(spacer2, new LinearLayout.LayoutParams(0, 1, 1f));
-        sendButton = smallButton("↑", Workspace.COLOR_FOLDER);
+        sendButton = smallButton("↑", Workspace.COLOR_FIELD);
         sendButton.setTextSize(16);
+        sendButton.setTextColor(Workspace.COLOR_ACCENT_TEXT);
         sendButton.setBackground(circle(Workspace.COLOR_FOLDER));
         sendButton.setOnClickListener(v -> {
             if (running) {
                 stopRequested = true;
-                sendButton.setEnabled(false);
                 status.setText("stopping…");
             } else {
                 send();
@@ -265,68 +274,214 @@ final class HorizonsHandler {
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
             android.graphics.Rect visible = new android.graphics.Rect();
             activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
-            int width = visible.width() > 0 ? visible.width() : activity.getResources().getDisplayMetrics().widthPixels;
-            int height = visible.height() > 0 ? visible.height() : activity.getResources().getDisplayMetrics().heightPixels;
+            int width = visible.width() > 0 ? visible.width()
+                    : activity.getResources().getDisplayMetrics().widthPixels;
+            int height = visible.height() > 0 ? visible.height()
+                    : activity.getResources().getDisplayMetrics().heightPixels;
             window.setLayout(Math.min(width - dp(16), dp(580)), (int) (height * 0.92f));
         }
     }
 
     static void dismiss() {
+        if (modelSheet != null && modelSheet.isShowing()) modelSheet.dismiss();
         if (dialog != null && dialog.isShowing()) dialog.dismiss();
         dialog = null;
     }
 
-    // ---------------------------------------------------------------- tasks / models
+    // ---------------------------------------------------------------- models
+    private static List<String> modelIds() {
+        List<String> out = new ArrayList<>();
+        android.content.SharedPreferences p = prefs();
+        String raw = p.getString("models", null);
+        if (raw != null) {
+            try {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length(); i++) out.add(arr.getString(i));
+            } catch (Exception ignored) {
+            }
+        }
+        if (out.isEmpty()) {
+            for (String m : DEFAULT_MODELS) out.add(m);
+        }
+        return out;
+    }
+
+    private static void saveModels(List<String> models) {
+        JSONArray arr = new JSONArray();
+        for (String m : models) arr.put(m);
+        prefs().edit().putString("models", arr.toString()).apply();
+    }
+
+    /** What each model can do — shown in the MODELS sheet. */
+    private static String capabilities(String id) {
+        String low = id.toLowerCase(java.util.Locale.ROOT);
+        if (low.contains("gemma")) {
+            return "Error detection · code fixes · open Gemma model (no web tool)";
+        }
+        if (low.contains("flash-lite") || low.contains("flash")) {
+            return "Fast everyday calls · asset management · web search · general agent";
+        }
+        if (low.contains("pro")) {
+            return "Deep reasoning · complex multi-file builds · web search";
+        }
+        return "Custom Gemini model · general agent · web search (if supported)";
+    }
+
+    private static boolean supportsWeb(String id) {
+        return !id.toLowerCase(java.util.Locale.ROOT).startsWith("gemma");
+    }
+
+    private static String modelShortLabel() {
+        return model == null ? "" : model.replace("gemini-", "gem-").replace("gemma-", "gema-");
+    }
+
+    private static void showModelSheet() {
+        if (modelSheet != null && modelSheet.isShowing()) return;
+        LinearLayout body = new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(16), dp(14), dp(16), dp(12));
+        body.setBackground(box(Workspace.COLOR_PANEL, 20, false));
+
+        LinearLayout head = new LinearLayout(activity);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(microCaps("MODELS // CAPABILITIES"), new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(iconButton("✕", v -> modelSheet.dismiss()), iconParams());
+        body.addView(head);
+
+        modelList = new LinearLayout(activity);
+        modelList.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(modelList, new ViewGroup.LayoutParams(-1, -2));
+        body.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        rebuildModelList();
+
+        LinearLayout addRow = new LinearLayout(activity);
+        addRow.setOrientation(LinearLayout.HORIZONTAL);
+        addRow.setGravity(Gravity.CENTER_VERTICAL);
+        final EditText addField = field("add any Gemini model id…", false);
+        addRow.addView(addField, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button add = smallButton("ADD", Workspace.COLOR_IMAGE);
+        add.setOnClickListener(v -> {
+            String id = addField.getText().toString().trim();
+            if (id.isEmpty()) return;
+            List<String> models = modelIds();
+            if (!models.contains(id)) {
+                models.add(id);
+                saveModels(models);
+                rebuildModelList();
+                bubble("system", "Model added: " + id + "\n· " + capabilities(id));
+            }
+            addField.setText("");
+        });
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(-2, dp(34));
+        addLp.leftMargin = dp(6);
+        addRow.addView(add, addLp);
+        LinearLayout.LayoutParams addRowLp = new LinearLayout.LayoutParams(-1, -2);
+        addRowLp.topMargin = dp(10);
+        body.addView(addRow, addRowLp);
+
+        modelSheet = new CodeLoveNotice.HostDialog(activity);
+        modelSheet.setContentView(body);
+        modelSheet.setCanceledOnTouchOutside(true);
+        modelSheet.show();
+        Window w = modelSheet.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(dp(420), (int) (
+                activity.getResources().getDisplayMetrics().heightPixels * 0.72f));
+        }
+    }
+
+    private static void rebuildModelList() {
+        if (modelList == null) return;
+        modelList.removeAllViews();
+        List<String> models = modelIds();
+        for (final String id : models) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(box(id.equals(model) ? Workspace.COLOR_FOLDER : Workspace.COLOR_FIELD,
+                12, !id.equals(model)));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(v -> {
+                model = id;
+                prefs().edit().putString("model", id).apply();
+                refreshStrip();
+                modelSheet.dismiss();
+                bubble("system", "Model → " + id + "\n· " + capabilities(id));
+            });
+
+            LinearLayout nameRow = new LinearLayout(activity);
+            nameRow.setOrientation(LinearLayout.HORIZONTAL);
+            nameRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = text(id, 14, id.equals(model)
+                ? Workspace.COLOR_ACCENT_TEXT : Workspace.COLOR_TEXT);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            nameRow.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (models.size() > 1) {
+                TextView del = text("✕", 13, id.equals(model)
+                    ? Workspace.COLOR_ACCENT_TEXT : Workspace.COLOR_MUTED);
+                del.setPadding(dp(10), dp(2), dp(2), dp(2));
+                del.setOnClickListener(v -> {
+                    List<String> updated = modelIds();
+                    updated.remove(id);
+                    saveModels(updated);
+                    if (id.equals(model)) {
+                        model = updated.get(0);
+                        prefs().edit().putString("model", model).apply();
+                    }
+                    rebuildModelList();
+                    refreshStrip();
+                });
+                nameRow.addView(del, new LinearLayout.LayoutParams(-2, -2));
+            }
+            row.addView(nameRow, new LinearLayout.LayoutParams(-1, -2));
+
+            TextView caps = text(capabilities(id), 11, id.equals(model)
+                ? Workspace.COLOR_ACCENT_TEXT : Workspace.COLOR_MUTED);
+            LinearLayout.LayoutParams capsLp = new LinearLayout.LayoutParams(-1, -2);
+            capsLp.topMargin = dp(3);
+            row.addView(caps, capsLp);
+            modelList.addView(row, rowParams());
+        }
+    }
+
+    // ---------------------------------------------------------------- tasks
     private static String taskLabel() {
-        return task == TASK_ASSETS ? "ASSETS" : "FIX";
+        return TASK_LABELS[task];
     }
 
     private static void cycleTask() {
-        task = task == TASK_FIX ? TASK_ASSETS : TASK_FIX;
-        // auto-pick the model that handles the task best
-        model = MODELS[MODEL_DEFAULT_TASK[task == TASK_ASSETS ? 1 : 0]];
-        prefs().edit().putInt("task", task).putString("model", model).apply();
+        task = (task + 1) % TASK_LABELS.length;
+        prefs().edit().putInt("task", task).apply();
         refreshStrip();
-        bubble("system", task == TASK_ASSETS
-                ? "ASSETS — inventory and organize your game files (flash-lite)."
-                : "FIX — error detection and concrete patches (Gemma).");
-    }
-
-    private static void cycleModel() {
-        int idx = modelIndex();
-        model = MODELS[(idx + 1) % MODELS.length];
-        prefs().edit().putString("model", model).apply();
-        refreshStrip();
-        bubble("system", MODEL_LABELS[modelIndex()]
-                + (MODEL_WEB[modelIndex()]
-                    ? " — handles assets, web search and quick fixes."
-                    : " — tuned for error detection and code fixes."));
-    }
-
-    private static int modelIndex() {
-        for (int i = 0; i < MODELS.length; i++) {
-            if (MODELS[i].equals(model)) return i;
+        String note;
+        if (task == TASK_TALK) {
+            note = "TALK — generic agent multi-task: ask anything, read files, get patches.";
+        } else if (task == TASK_FIX) {
+            note = "FIX — error detection: paste an error or attach a file (＋), get "
+                + "diagnosis and -- FILE: patches.";
+        } else {
+            note = "ASSETS — asset management: inventory, naming, loading snippets "
+                + "(flash-lite handles this best).";
         }
-        return 0;
-    }
-
-    private static String modelLabel() {
-        return MODEL_LABELS[modelIndex()];
+        bubble("system", note);
     }
 
     private static boolean webSearchOn() {
-        return webBox != null && webBox.isChecked() && MODEL_WEB[modelIndex()];
+        return webBox != null && webBox.isChecked()
+            && model != null && supportsWeb(model);
     }
 
     private static void refreshStrip() {
-        modelPill.setText(modelLabel());
+        modelPill.setText(modelShortLabel());
         taskPill.setText(taskLabel());
         boolean keyed = !prefs().getString("key_gemini", "").trim().isEmpty();
         keyDot.setText(keyed ? "● keyed" : "○ no key");
         keyDot.setTextColor(keyed ? Workspace.COLOR_IMAGE : Workspace.COLOR_DANGER);
-        if (webFlagView != null) {
-            webFlagView.setText(webSearchOn() ? "WEB" : "LOCAL");
-        }
+        if (webFlag != null) webFlag.setText(webSearchOn() ? "WEB" : "LOCAL");
     }
 
     private static android.content.SharedPreferences prefs() {
@@ -335,7 +490,7 @@ final class HorizonsHandler {
 
     private static void toggleSettings() {
         settingsSheet.setVisibility(settingsSheet.getVisibility() == View.VISIBLE
-                ? View.GONE : View.VISIBLE);
+            ? View.GONE : View.VISIBLE);
     }
 
     private static void attachCurrentFile() {
@@ -353,23 +508,31 @@ final class HorizonsHandler {
     // ---------------------------------------------------------------- prompts
     private static String systemPrompt() {
         StringBuilder sb = new StringBuilder();
-        sb.append("You are the Horizon-Lite handler: a fast, precise Gemini-only ")
-          .append("assistant inside a Lua/LÖVE game studio for Android.\n");
-        if (task == TASK_ASSETS) {
+        sb.append("You are the Horizon-Lite handler: the everyday AI inside a Lua/LÖVE ")
+          .append("game studio for Android. Same engine knowledge as the main agent, ")
+          .append("optimized for quick, concrete answers.\n");
+        if (task == TASK_FIX) {
+            sb.append("TASK: error detection and fixing. Find syntax errors, nil-index ")
+              .append("risks, wrong LÖVE API usage (LÖVE 11.5, LuaJIT 5.1 — no Lua 5.2+), ")
+              .append("logic bugs and performance traps. Format each issue as: file — ")
+              .append("location — what is wrong — how to fix. When a file needs changes, ")
+              .append("output the complete corrected file in a `-- FILE: <relative/path>` ")
+              .append("block so it can be applied in one tap. If you need a file you were ")
+              .append("not given, request it with a line `READ: <relative/path>`.\n");
+        } else if (task == TASK_ASSETS) {
             sb.append("TASK: asset management. Inventory the project's media files ")
-              .append("(sprites, audio, fonts), point out missing/unused/oversized ones, ")
-              .append("suggest naming and folder organization, and give love.graphics/love.audio ")
-              .append("loading snippets when useful.\n");
+              .append("(sprites, audio, fonts), flag missing/unused/oversized ones, ")
+              .append("suggest naming and folders, give love.graphics/love.audio loading ")
+              .append("snippets. Use `READ:` to inspect code that loads assets and ")
+              .append("`-- FILE:` blocks when code must change.\n");
         } else {
-            sb.append("TASK: error detection and fixing. Read the provided Lua/LÖVE code, ")
-              .append("find syntax errors, nil-index risks, wrong LÖVE API usage (LÖVE 11.5, ")
-              .append("LuaJIT 5.1 — no Lua 5.2+ syntax), logic bugs and performance traps. ")
-              .append("List each issue as: file — line-ish location — what is wrong — how to fix. ")
-              .append("When a file needs changes, output complete corrected files using ")
-              .append("`-- FILE: <relative/path>` blocks so they can be applied in one tap.\n");
+            sb.append("TASK: generic agent. Multi-task: explain, plan, search the web, ")
+              .append("write or fix game code. Use `READ: <relative/path>` to inspect ")
+              .append("project files and `-- FILE:` blocks to deliver file changes.\n");
         }
-        sb.append("Be short and concrete. No preamble.\n\n");
-        sb.append("PROJECT TREE:\n").append(host != null ? host.projectTree() : "(none)").append('\n');
+        sb.append("Be short and concrete. No preamble.\n\n")
+          .append("PROJECT TREE:\n").append(host != null ? host.projectTree() : "(none)")
+          .append('\n');
         if (host != null) {
             List<String> assets = host.assetNames();
             if (!assets.isEmpty()) {
@@ -379,8 +542,10 @@ final class HorizonsHandler {
             String current = host.currentFileContent();
             if (current != null) {
                 sb.append("\nOPEN FILE ").append(host.currentFilePath()).append(":\n")
-                  .append(truncate(current, 12000)).append('\n');
+                  .append(truncate(current, 10000)).append('\n');
             }
+            sb.append("\nENGINE REFERENCE (excerpt):\n")
+              .append(truncate(HorizonsAi.frameworkDoc(), 7000)).append('\n');
         }
         return sb.toString();
     }
@@ -391,13 +556,12 @@ final class HorizonsHandler {
         if (question.isEmpty() || running) return;
         final String apiKey = keyField.getText().toString().trim();
         if (apiKey.isEmpty()) {
-            bubble("system", "⚠ The handler needs a Gemini API key — tap ⚙ to add one. "
-                    + "It works strictly with Gemini.");
+            bubble("system", "⚠ The handler is strictly Gemini — add your API key in ⚙.");
             return;
         }
         final boolean web = webSearchOn();
         prefs().edit().putString("key_gemini", apiKey)
-                .putBoolean("web", webBox.isChecked()).apply();
+            .putBoolean("web", webBox.isChecked()).apply();
         refreshStrip();
 
         input.setText("");
@@ -405,66 +569,128 @@ final class HorizonsHandler {
         bubble("user", question);
         running = true;
         stopRequested = false;
-        lastUserQuestion = question;
-        sendButton.setEnabled(true);
-        sendButton.setText("■");
-        status.setText("checking with " + modelLabel() + " …");
+        lastQuestion = question;
+        status.setText(taskLabel() + " · " + modelShortLabel() + " …");
 
-        final List<String[]> convo = new ArrayList<>(history);
+        runRound(apiKey, web, 0, new StringBuilder());
+    }
+
+    /**
+     * One conversational round. If the reply asks for files (READ: lines),
+     * feeds them back and continues — up to READ_ROUNDS_MAX rounds.
+     */
+    private static void runRound(final String apiKey, final boolean web,
+            final int round, final StringBuilder trace) {
+        if (stopRequested) {
+            finishStop();
+            return;
+        }
         new Thread(() -> {
             try {
-                String reply = callGemini(apiKey, question, web);
-                if (stopRequested) throw new InterruptedException("stopped");
-                finishReply(reply);
+                String reply = callGemini(apiKey, web);
+                if (stopRequested) {
+                    finishStop();
+                    return;
+                }
+                List<String> wanted = parseReadRequests(reply);
+                if (!wanted.isEmpty() && round < READ_ROUNDS_MAX && host != null) {
+                    StringBuilder feed = new StringBuilder();
+                    feed.append("[Handler reads requested files]\n");
+                    Set<String> seen = new HashSet<>();
+                    int given = 0;
+                    for (String rel : wanted) {
+                        if (!seen.add(rel) || given >= 3) continue;
+                        given++;
+                        String body = host.readProjectFile(rel);
+                        feed.append("--- FILE ").append(rel).append(" ---\n")
+                            .append(body == null ? "(unreadable)" : truncate(body, 9000))
+                            .append('\n');
+                    }
+                    if (given > 0) {
+                        history.add(new String[]{"assistant", reply});
+                        history.add(new String[]{"user", feed.toString()});
+                        trace.append("read ").append(given).append(" file(s); ");
+                        ui(() -> {
+                            status.setText("reading requested files… (" + (round + 1)
+                                + "/" + READ_ROUNDS_MAX + ")");
+                            bubble("system", "📄 reading " + given
+                                + " file(s) you asked for…");
+                        });
+                        runRound(apiKey, web, round + 1, trace);
+                        return;
+                    }
+                }
+                final String traceText = trace.toString();
+                finishReply(reply, traceText);
             } catch (final Exception e) {
-                final String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                final String raw = e.getMessage() == null ? e.toString() : e.getMessage();
                 ui(() -> {
                     running = false;
-                    sendButton.setEnabled(true);
-                    sendButton.setText("↑");
-                    if (stopRequested) {
-                        status.setText("stopped");
-                        bubble("system", "Stopped — the reply was discarded.");
+                    status.setText("request failed");
+                    if (raw.contains("404") || raw.contains("NOT_FOUND")) {
+                        bubble("system", "⚠ Model \"" + model + "\" is not available on "
+                            + "your Gemini key (HTTP 404).\nTap the model pill → ADD a "
+                            + "model id that your key supports (e.g. gemini-2.0-flash), "
+                            + "then send again.");
+                    } else if (raw.contains("400") || raw.contains("API_KEY")) {
+                        bubble("system", "⚠ Gemini rejected the key — check it in ⚙.\n"
+                            + raw);
                     } else {
-                        status.setText("request failed");
-                        bubble("system", "⚠ " + msg
-                                + "\nCheck the Gemini key in ⚙ and that the device is online.");
+                        bubble("system", "⚠ " + raw + "\nCheck the key in ⚙ and that "
+                            + "the device is online.");
                     }
                 });
             }
         }, "horizons-handler").start();
     }
 
-    private static void finishReply(String reply) {
+    private static void finishStop() {
+        ui(() -> {
+            running = false;
+            status.setText("stopped");
+            bubble("system", "Stopped — the reply was discarded.");
+        });
+    }
+
+    private static void finishReply(String reply, String trace) {
         if (reply == null || reply.trim().isEmpty()) {
             ui(() -> {
                 running = false;
-                sendButton.setEnabled(true);
-                sendButton.setText("↑");
                 status.setText("empty reply");
             });
             return;
         }
-        history.add(new String[]{"user", lastUserQuestion});
+        history.add(new String[]{"user", lastQuestion});
         history.add(new String[]{"assistant", reply});
         while (history.size() > HISTORY_MAX) history.remove(0);
+        String visible = reply.replaceAll("(?m)^\\s*READ:.*$", "").trim();
+        final List<String[]> files = HorizonsAi.parseFileBlocks(reply);
         ui(() -> {
             running = false;
-            sendButton.setEnabled(true);
-            sendButton.setText("↑");
-            status.setText("done — " + modelLabel());
-            bubble("assistant", reply);
-            List<String[]> files = HorizonsAi.parseFileBlocks(reply);
+            status.setText(trace.isEmpty() ? "done · " + modelShortLabel()
+                : "done — " + trace + "· " + modelShortLabel());
+            bubble("assistant", visible);
             if (!files.isEmpty()) addApplyButtons(files);
         });
     }
 
-    private static String lastUserQuestion;
+    /** `READ: relative/path` lines in a reply (max 5 taken). */
+    private static List<String> parseReadRequests(String reply) {
+        List<String> out = new ArrayList<>();
+        if (reply == null) return out;
+        for (String line : reply.split("\n")) {
+            String t = line.trim();
+            if (t.startsWith("READ:")) {
+                String rel = t.substring(5).trim();
+                if (!rel.isEmpty() && !rel.contains("..") && out.size() < 5) out.add(rel);
+            }
+        }
+        return out;
+    }
 
-    /** One-shot Gemini API call. Gemma models get no system role and no tools. */
-    private static String callGemini(String apiKey, String question, boolean web)
-            throws Exception {
-        boolean gemma = model.startsWith("gemma");
+    /** One-shot Gemini API call over the session history. */
+    private static String callGemini(String apiKey, boolean web) throws Exception {
+        boolean gemma = model.toLowerCase(java.util.Locale.ROOT).startsWith("gemma");
         JSONObject body = new JSONObject();
         JSONArray contents = new JSONArray();
         for (String[] m : history) {
@@ -480,22 +706,23 @@ final class HorizonsHandler {
         userTurn.put("role", "user");
         JSONArray userParts = new JSONArray();
         userParts.put(new JSONObject().put("text", gemma
-                ? systemPrompt() + "\n\nUSER REQUEST:\n" + question
-                : question));
+            ? systemPrompt() + "\n\nUSER REQUEST:\n" + lastQuestion
+            : lastQuestion));
         userTurn.put("parts", userParts);
         contents.put(userTurn);
         body.put("contents", contents);
         if (!gemma) {
-            body.put("systemInstruction", new JSONObject().put(
-                    "parts", new JSONArray().put(new JSONObject().put("text", systemPrompt()))));
+            body.put("systemInstruction", new JSONObject().put("parts",
+                new JSONArray().put(new JSONObject().put("text", systemPrompt()))));
             if (web) {
-                body.put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())));
+                body.put("tools", new JSONArray().put(
+                    new JSONObject().put("google_search", new JSONObject())));
             }
         }
 
         HttpURLConnection conn = (HttpURLConnection) new URL(
-                "https://generativelanguage.googleapis.com/v1beta/models/" + model
-                        + ":generateContent?key=" + apiKey).openConnection();
+            "https://generativelanguage.googleapis.com/v1beta/models/" + model
+                + ":generateContent?key=" + apiKey).openConnection();
         conn.setRequestMethod("POST");
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(180000);
@@ -509,20 +736,20 @@ final class HorizonsHandler {
         StringBuilder sb = new StringBuilder();
         if (stream != null) {
             BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(stream, StandardCharsets.UTF_8));
+                new InputStreamReader(stream, StandardCharsets.UTF_8));
             String line;
             while ((line = reader.readLine()) != null) sb.append(line).append('\n');
             reader.close();
         }
         if (code >= 400) {
             throw new Exception("HTTP " + code + ": "
-                    + sb.substring(0, Math.min(220, sb.length())));
+                + sb.substring(0, Math.min(240, sb.length())));
         }
         JSONObject json = new JSONObject(sb.toString());
         StringBuilder out = new StringBuilder();
         try {
             JSONArray parts = json.getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts");
+                .getJSONObject("content").getJSONArray("parts");
             for (int i = 0; i < parts.length(); i++) {
                 String t = parts.getJSONObject(i).optString("text", "");
                 if (!t.isEmpty()) {
@@ -554,20 +781,16 @@ final class HorizonsHandler {
         chatScroll.post(() -> chatScroll.fullScroll(ScrollView.FOCUS_DOWN));
     }
 
-    // ---------------------------------------------------------------- ui helpers
+    // ---------------------------------------------------------------- ui
     private static void ui(Runnable r) {
         activity.runOnUiThread(r);
-    }
-
-    private static void status(String s) {
-        ui(() -> status.setText(s));
     }
 
     private static String truncate(String s, int max) {
         return s.length() <= max ? s : s.substring(0, max) + "\n…(truncated)";
     }
 
-    private static void bubble(String role, String content) {
+    private static void bubble(String role, String content, boolean animate) {
         LinearLayout wrap = new LinearLayout(activity);
         wrap.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(-1, -2);
@@ -581,11 +804,22 @@ final class HorizonsHandler {
         if (role.equals("user")) bLp.leftMargin = dp(28);
         if (role.equals("assistant")) bLp.rightMargin = dp(28);
         text.setBackground(box(role.equals("user") ? Workspace.COLOR_FOLDER : Workspace.COLOR_FIELD,
-                12, role.equals("assistant")));
+            12, role.equals("assistant")));
         text.setPadding(dp(12), dp(10), dp(12), dp(10));
         wrap.addView(text, bLp);
         chatList.addView(wrap, wrapLp);
+        if (animate) {
+            wrap.setAlpha(0f);
+            wrap.setTranslationY(dp(10));
+            wrap.animate().alpha(1f).translationY(0f).setDuration(190)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                .start();
+        }
         chatScroll.post(() -> chatScroll.fullScroll(ScrollView.FOCUS_DOWN));
+    }
+
+    private static void bubble(String role, String content) {
+        bubble(role, content, true);
     }
 
     private static TextView text(String s, int size, int color) {
@@ -593,6 +827,16 @@ final class HorizonsHandler {
         v.setText(s);
         v.setTextSize(size);
         v.setTextColor(color);
+        return v;
+    }
+
+    private static TextView microCaps(String s) {
+        TextView v = new TextView(activity);
+        v.setText(s);
+        v.setTextSize(8);
+        v.setLetterSpacing(0.2f);
+        v.setTypeface(Typeface.MONOSPACE);
+        v.setTextColor(Workspace.COLOR_FOLDER);
         return v;
     }
 
@@ -653,7 +897,7 @@ final class HorizonsHandler {
         d.setColor(color);
         d.setCornerRadius(dp(radius));
         if (stroke) {
-            d.setStroke(dp(1), Workspace.COLOR_BORDER);
+            d.setStroke(Math.max(1, dp(1)), Workspace.COLOR_BORDER);
         }
         return d;
     }

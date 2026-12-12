@@ -301,28 +301,41 @@ final class OverlayUi {
         }
 
         TextView title = new TextView(activity);
-        title.setText("CodeLove");
-        title.setTextColor(Workspace.COLOR_TEXT);
-        title.setTextSize(22);
+        title.setText("HORIZON-LITE");
+        title.setTextColor(Workspace.COLOR_FOLDER);
+        title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setLetterSpacing(0.14f);
         title.setGravity(Gravity.CENTER);
-        card.addView(title, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.topMargin = dp(10);
+        card.addView(title, titleLp);
 
         TextView by = new TextView(activity);
-        by.setText(activity.getString(R.string.cl_developed_by, author));
+        by.setText("v" + BuildConfig.VERSION_NAME
+            + " \u00b7 native Lua studio \u00b7 based on CodeLove (GPL-3.0)");
         by.setTextColor(Workspace.COLOR_MUTED);
-        by.setTextSize(14);
+        by.setTextSize(12);
         by.setGravity(Gravity.CENTER);
         by.setPadding(0, dp(2), 0, 0);
         card.addView(by, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        View accent = new View(activity);
+        GradientDrawable bar = new GradientDrawable();
+        bar.setColor(Workspace.COLOR_FOLDER);
+        bar.setCornerRadius(dp(2));
+        accent.setBackground(bar);
+        LinearLayout.LayoutParams accentLp = new LinearLayout.LayoutParams(dp(72), Math.max(2, dp(3)));
+        accentLp.topMargin = dp(12);
+        accentLp.gravity = Gravity.CENTER_HORIZONTAL;
+        card.addView(accent, accentLp);
         View divider = new View(activity);
         divider.setBackgroundColor(Workspace.COLOR_BORDER);
         LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
-        dividerLp.setMargins(0, dp(12), 0, dp(10));
+        dividerLp.setMargins(0, dp(10), 0, dp(10));
         card.addView(divider, dividerLp);
 
         final TextView body = new TextView(activity);

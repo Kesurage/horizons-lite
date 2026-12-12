@@ -607,6 +607,17 @@ public final class Workspace {
         projectTitle = name;
         name.setText(activeProject != null ? activeProject.getName() : "CodeLove");
         bindAppearance(() -> name.setTextColor(COLOR_TEXT));
+        // Mark-IV HUD plate: amber micro-caps "PROJECT:" label over the name.
+        LinearLayout namePlate = new LinearLayout(activity);
+        namePlate.setOrientation(LinearLayout.VERTICAL);
+        namePlate.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        TextView nameLabel = new TextView(activity);
+        nameLabel.setText("PROJECT:");
+        nameLabel.setTextSize(8);
+        nameLabel.setLetterSpacing(0.22f);
+        nameLabel.setTypeface(Typeface.MONOSPACE);
+        bindAppearance(() -> nameLabel.setTextColor(COLOR_FOLDER));
+        namePlate.addView(nameLabel, new LinearLayout.LayoutParams(-2, -2));
         name.setTextSize(15);
         // Do not push the project name to a second line when adding export.
         // Auto-fit the name on Android 8+; older devices retain ellipsis.
@@ -617,10 +628,13 @@ public final class Workspace {
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
+        namePlate.addView(name, new LinearLayout.LayoutParams(-2, -2));
+        bindAppearance(() -> namePlate.setBackground(box(COLOR_FIELD, 8, false)));
+        namePlate.setPadding(dp(10), dp(3), dp(10), dp(3));
         LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         nameLp.setMargins(dp(8), 0, dp(4), 0);
-        header.addView(name, nameLp);
+        header.addView(namePlate, nameLp);
 
         // Single 40dp row: project title, Export and Settings.
         // Keep the sidebar's original header height and search position.
@@ -645,6 +659,7 @@ public final class Workspace {
         exportButton.setClickable(true);
         exportButton.setFocusable(true);
         exportButton.setOnClickListener(v -> showExportDialog());
+        pressScale(exportButton);
         LinearLayout.LayoutParams exportLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
         header.addView(exportButton, exportLp);
@@ -659,6 +674,7 @@ public final class Workspace {
         settingsButton.setClickable(true);
         settingsButton.setFocusable(true);
         settingsButton.setOnClickListener(v -> showSettings());
+        pressScale(settingsButton);
         LinearLayout.LayoutParams settingsLp = new LinearLayout.LayoutParams(dp(40), dp(40));
         settingsLp.leftMargin = dp(5);
         header.addView(settingsButton, settingsLp);
@@ -3246,12 +3262,12 @@ public final class Workspace {
                 return sb.toString();
             }
             @Override public String currentFilePath() {
-                File f = editor.isOpen() ? editor.getFile() : null;
+                File f = editor != null && editor.isOpen() ? editor.getFile() : null;
                 return f != null ? f.getName() : "(none)";
             }
             @Override public String currentFileContent() {
                 try {
-                    File f = editor.isOpen() ? editor.getFile() : null;
+                    File f = editor != null && editor.isOpen() ? editor.getFile() : null;
                     return f == null ? null : readFileForAi(f);
                 } catch (Exception e) {
                     return null;
@@ -3294,12 +3310,12 @@ public final class Workspace {
                 return sb.toString();
             }
             @Override public String currentFilePath() {
-                File f = editor.isOpen() ? editor.getFile() : null;
+                File f = editor != null && editor.isOpen() ? editor.getFile() : null;
                 return f != null ? f.getName() : "(none)";
             }
             @Override public String currentFileContent() {
                 try {
-                    File f = editor.isOpen() ? editor.getFile() : null;
+                    File f = editor != null && editor.isOpen() ? editor.getFile() : null;
                     return f == null ? null : readFileForAi(f);
                 } catch (Exception e) {
                     return null;
