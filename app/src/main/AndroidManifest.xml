@@ -28,7 +28,6 @@
         android:usesCleartextTraffic="true"
         android:allowBackup="true"
         android:icon="@mipmap/horizon_icon"
-        android:roundIcon="@mipmap/horizon_icon_round"
         android:label="${NAME}">
         <!-- You don't have to change the activity class unless you have special needs! !-->
         <activity
