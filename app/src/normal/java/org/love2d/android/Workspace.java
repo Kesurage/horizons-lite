@@ -85,23 +85,24 @@ public final class Workspace {
     }
     private static ThemeSession pendingThemeSession;
 
-    // Cores inspiradas no desenho de referencia (tema escuro).
+    // Cores do tema OLED HUD (referencia de interface: carvao quase-preto,
+    // paineis de grafite e acento ambar #F5A623).
     // Paleta ativa. O valor inicial mantem a aparencia aprovada na build #300.
     // Atualizada antes da criacao das views; nenhum jogo ou superficie SDL muda.
-    static int COLOR_OUTER = 0xFF0D0F16;
-    static int COLOR_PANEL = 0xFF151822;
-    static int COLOR_FIELD = 0xFF1B1F2B;
-    static int COLOR_BORDER = 0xFF272C3B;
-    static int COLOR_TEXT = 0xFFE6E8EE;
-    static int COLOR_MUTED = 0xFF8A8FA3;
-    static int COLOR_FOLDER = 0xFFA78BFA;
-    static int COLOR_LUA = 0xFF7AA2F7;
-    static int COLOR_IMAGE = 0xFF5EEAD4;
-    static int COLOR_OTHER = 0xFF9CA3AF;
+    static int COLOR_OUTER = 0xFF101114;
+    static int COLOR_PANEL = 0xFF16181C;
+    static int COLOR_FIELD = 0xFF1F2126;
+    static int COLOR_BORDER = 0xFF2A2E36;
+    static int COLOR_TEXT = 0xFFE8ECF0;
+    static int COLOR_MUTED = 0xFF9AA5B1;
+    static int COLOR_FOLDER = 0xFFF5A623;
+    static int COLOR_LUA = 0xFF6FB8D8;
+    static int COLOR_IMAGE = 0xFF8AC9A8;
+    static int COLOR_OTHER = 0xFF8A94A0;
     static int COLOR_DANGER = 0xFFFF7B8A;
-    static int COLOR_ACCENT_TEXT = 0xFF0D0F16;
+    static int COLOR_ACCENT_TEXT = 0xFF101114;
     private static boolean lightThemeActive;
-    private static CodeLoveAccent activeAccent = CodeLoveAccent.PURPLE;
+    private static CodeLoveAccent activeAccent = CodeLoveAccent.AMBER;
 
     static CodeLoveAccent accent() {
         return activeAccent;
@@ -111,7 +112,14 @@ public final class Workspace {
     static void configureTheme(Context context) {
         SharedPreferences appearancePrefs = context.getSharedPreferences("codelove", Context.MODE_PRIVATE);
         String selected = appearancePrefs.getString(PREF_APPEARANCE, "dark");
-        activeAccent = CodeLoveAccent.fromId(appearancePrefs.getString(PREF_ACCENT, CodeLoveAccent.PURPLE.id));
+        // Amber is the horizon-lite signature look (OLED charcoal + amber
+        // HUD, per the interface reference). Older purple selections upgrade.
+        String accentId = appearancePrefs.getString(PREF_ACCENT, CodeLoveAccent.AMBER.id);
+        if ("purple".equals(accentId)) {
+            accentId = CodeLoveAccent.AMBER.id;
+            appearancePrefs.edit().putString(PREF_ACCENT, accentId).apply();
+        }
+        activeAccent = CodeLoveAccent.fromId(accentId);
         lightThemeActive = resolveLightTheme(selected, context);
         if (lightThemeActive) {
             COLOR_OUTER = 0xFFF3F5F9;
@@ -126,17 +134,18 @@ public final class Workspace {
             COLOR_DANGER = 0xFFB3263C;
             COLOR_ACCENT_TEXT = 0xFFFFFFFF;
         } else {
-            COLOR_OUTER = 0xFF0D0F16;
-            COLOR_PANEL = 0xFF151822;
-            COLOR_FIELD = 0xFF1B1F2B;
-            COLOR_BORDER = 0xFF272C3B;
-            COLOR_TEXT = 0xFFE6E8EE;
-            COLOR_MUTED = 0xFF8A8FA3;
-            COLOR_LUA = 0xFF7AA2F7;
-            COLOR_IMAGE = 0xFF5EEAD4;
-            COLOR_OTHER = 0xFF9CA3AF;
+            // OLED HUD dark: charcoal blacks with amber-lit accents.
+            COLOR_OUTER = 0xFF101114;
+            COLOR_PANEL = 0xFF16181C;
+            COLOR_FIELD = 0xFF1F2126;
+            COLOR_BORDER = 0xFF2A2E36;
+            COLOR_TEXT = 0xFFE8ECF0;
+            COLOR_MUTED = 0xFF9AA5B1;
+            COLOR_LUA = 0xFF6FB8D8;
+            COLOR_IMAGE = 0xFF8AC9A8;
+            COLOR_OTHER = 0xFF8A94A0;
             COLOR_DANGER = 0xFFFF7B8A;
-            COLOR_ACCENT_TEXT = 0xFF0D0F16;
+            COLOR_ACCENT_TEXT = 0xFF101114;
         }
         COLOR_FOLDER = activeAccent.color(lightThemeActive);
         CodeEditor.configureSyntaxTheme(lightThemeActive);
@@ -685,7 +694,7 @@ public final class Workspace {
         content.setBackground(box(COLOR_PANEL, 18, false));
 
         TextView brand = new TextView(activity);
-        brand.setText("HORIZONS-LITE");
+        brand.setText("HORIZON-LITE");
         brand.setTextColor(COLOR_FOLDER);
         brand.setTextSize(11);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1009,7 +1018,7 @@ public final class Workspace {
         content.setBackground(box(COLOR_PANEL, 18, false));
 
         TextView brand = new TextView(activity);
-        brand.setText("HORIZONS-LITE");
+        brand.setText("HORIZON-LITE");
         brand.setTextColor(COLOR_FOLDER);
         brand.setTextSize(11);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1107,7 +1116,7 @@ public final class Workspace {
         content.setBackground(box(COLOR_PANEL, 18, false));
 
         TextView brand = new TextView(activity);
-        brand.setText("HORIZONS-LITE");
+        brand.setText("HORIZON-LITE");
         brand.setTextColor(COLOR_FOLDER);
         brand.setTextSize(11);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1216,7 +1225,7 @@ public final class Workspace {
         header.setPadding(dp(20), dp(18), dp(20), dp(8));
 
         TextView brand = new TextView(activity);
-        brand.setText("HORIZONS-LITE");
+        brand.setText("HORIZON-LITE");
         brand.setTextColor(COLOR_FOLDER);
         brand.setTextSize(11);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1407,7 +1416,7 @@ public final class Workspace {
         content.setBackground(box(COLOR_PANEL, 18, false));
 
         TextView brand = new TextView(activity);
-        brand.setText("HORIZONS-LITE");
+        brand.setText("HORIZON-LITE");
         brand.setTextColor(COLOR_FOLDER);
         brand.setTextSize(11);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2109,35 +2118,6 @@ public final class Workspace {
         String query = search == null ? "" : search.getText().toString().trim().toLowerCase(Locale.ROOT);
         ArrayList<Row> rows = new ArrayList<Row>();
         collect(treeRoot, 0, query, rows);
-
-        // Folder management: whenever the tree is narrowed into a sub-folder,
-        // the first row offers one tap back up the chain toward the real root.
-        if (treeFocus != null && !treeParentChain.isEmpty()) {
-            File parent = treeParentChain.get(treeParentChain.size() - 1);
-            LinearLayout up = new LinearLayout(activity);
-            up.setOrientation(LinearLayout.HORIZONTAL);
-            up.setGravity(Gravity.CENTER_VERTICAL);
-            up.setPadding(dp(8), dp(4), dp(8), dp(4));
-            TextView arrow = new TextView(activity);
-            arrow.setText("↑");
-            arrow.setTextColor(COLOR_FOLDER);
-            arrow.setTextSize(15);
-            up.addView(arrow, new LinearLayout.LayoutParams(dp(18),
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-            TextView label = new TextView(activity);
-            label.setText("Up to " + parent.getName());
-            label.setTextColor(COLOR_FOLDER);
-            label.setTextSize(13);
-            label.setSingleLine(true);
-            up.addView(label, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            up.setOnClickListener(v -> popMainFolder());
-            up.setBackground(box(COLOR_FIELD, 10, false));
-            LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            upLp.bottomMargin = dp(4);
-            treeBox.addView(up, upLp);
-        }
 
         if (rows.isEmpty()) {
             TextView note = new TextView(activity);
@@ -2842,13 +2822,6 @@ public final class Workspace {
             actions.add(() -> newFile(file));
             labels.add(activity.getString(R.string.cl_add_folder_here));
             actions.add(() -> newFolder(file));
-            // Folder management: narrow the tree view into this folder (the
-            // open project itself is untouched — editor, runtime and saved
-            // state all stay on the real project root).
-            if (!externalProjectRoot && activeProject != null && isInside(file, activeProject)) {
-                labels.add("Set as main folder");
-                actions.add(() -> setMainFolderTo(file));
-            }
         }
         // A raiz do projeto aberto nao pode ser renomeada/apagada pelo menu.
         if (!externalProjectRoot) {
@@ -2865,50 +2838,8 @@ public final class Workspace {
     }
 
     // ------------------------------------------------------- folder management
-    /**
-     * View-level tree focus. The open project (activeProject) never changes;
-     * treeFocus only decides which folder the file tree renders from. The
-     * parent chain lets "Up to <name>" climb back toward the real root, and
-     * switching projects clears the whole chain.
-     */
-    private File treeFocus;
-    private final List<File> treeParentChain = new ArrayList<>();
-
-    /**
-     * Long-press "Set as main folder": the tree narrows into this folder
-     * immediately. Nothing is re-selected, no tabs close, no runtime prep —
-     * a view jump only.
-     */
-    private void setMainFolderTo(File folder) {
-        if (disposed || folder == null || !folder.isDirectory()
-                || activeProject == null || !isInside(folder, activeProject)) {
-            return;
-        }
-        File current = treeFocus != null ? treeFocus : activeProject;
-        if (sameFile(folder, current)) return;
-        treeParentChain.add(current);
-        treeFocus = folder;
-        expanded.add(folder.getAbsolutePath());
-        renderTree();
-        toast("Tree focused on " + folder.getName());
-    }
-
-    /** "Up to <name>" — climbs one level back toward the real project root. */
-    private void popMainFolder() {
-        if (treeParentChain.isEmpty()) return;
-        File parent = treeParentChain.remove(treeParentChain.size() - 1);
-        // The bottom of the chain is the real project root: focus clears
-        // (render from the root again); any other entry becomes the focus.
-        treeFocus = sameFile(parent, activeProject) ? null : parent;
-        renderTree();
-        toast("Tree focused on " + parent.getName());
-    }
-
-    /** The folder the tree renders from: treeFocus when narrowed, else root. */
+    /** The folder the file tree renders from. */
     private File effectiveTreeRoot() {
-        if (treeFocus != null && activeProject != null && isInside(treeFocus, activeProject)) {
-            return treeFocus;
-        }
         return activeSafStorage != null
                 ? activeProject
                 : ((gamesDir != null && gamesDir.isDirectory()) ? gamesDir : activeProject);
@@ -3677,12 +3608,6 @@ public final class Workspace {
             || activeSafStorage != storage;
         if (editor != null && editor.isOpen() && changingProject && !editor.closeAllTabs()) {
             return;
-        }
-
-        // A different project clears the view-level tree focus entirely.
-        if (changingProject) {
-            treeFocus = null;
-            treeParentChain.clear();
         }
 
         activeSafStorage = storage;

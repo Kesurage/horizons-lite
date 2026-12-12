@@ -62,17 +62,18 @@ final class CodeEditor {
     private static final String TAG = "CodeLove";
     private static final long MAX_BYTES = 512L * 1024L;
 
-    private static int COLOR_KEYWORD = 0xFFC4A5FF;
-    private static int COLOR_NUMBER = 0xFFF2A65A;
-    private static int COLOR_STRING = 0xFF7EE0B5;
-    private static int COLOR_COMMENT = 0xFF6B7189;
+    private static int COLOR_KEYWORD = 0xFFE0995A;
+    private static int COLOR_NUMBER = 0xFFF5A623;
+    private static int COLOR_STRING = 0xFF6FB8D8;
+    private static int COLOR_COMMENT = 0xFF8A8D93;
 
     /** Mantem realce Lua legivel tanto no escuro quanto no claro. */
     static void configureSyntaxTheme(boolean light) {
-        COLOR_KEYWORD = light ? 0xFF6E47B9 : 0xFFC4A5FF;
-        COLOR_NUMBER = light ? 0xFFA45112 : 0xFFF2A65A;
-        COLOR_STRING = light ? 0xFF16805A : 0xFF7EE0B5;
-        COLOR_COMMENT = light ? 0xFF66738B : 0xFF6B7189;
+        // Dark: amber HUD reference — tan keywords, amber numbers, blue strings.
+        COLOR_KEYWORD = light ? 0xFFA44C0B : 0xFFE0995A;
+        COLOR_NUMBER = light ? 0xFFA45112 : 0xFFF5A623;
+        COLOR_STRING = light ? 0xFF1B6A8F : 0xFF6FB8D8;
+        COLOR_COMMENT = light ? 0xFF66738B : 0xFF8A8D93;
     }
 
     private final Activity activity;

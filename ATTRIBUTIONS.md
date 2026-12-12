@@ -1,10 +1,10 @@
 # Attribution & Licenses
 
-horizons-lite is a continuation of CodeLove (same authors' permission, GPL-3.0), built on the love-android runtime.
+horizon-lite is a continuation of CodeLove (same authors' permission, GPL-3.0), built on the love-android runtime.
 
 | Component | Author | License | Where |
 | --- | --- | --- | --- |
-| horizons-lite studio + horizons framework | Kesurage & CodeLove authors | GPL-3.0 (this repo's `LICENSE`) | `app/` |
+| horizon-lite studio + horizon framework | Kesurage & CodeLove authors | GPL-3.0 (this repo's `LICENSE`) | `app/` |
 | CodeLove 1.3.0 base | joa-no (github.com/joa-no/CodeLove) | GPL-3.0 (editor/tooling) | the whole `app/` tree derives from it; upstream docs in `docs/codelove-upstream/` |
 | LÖVE runtime | LÖVE Devs (love2d.org) | zlib | submodule `app/src/main/cpp/love` @ 792690b |
 | megasource (SDL & co) | love2d Devs | zlib/IJG etc. | submodule `app/src/main/cpp/megasource` @ 5118c13 |
@@ -19,4 +19,4 @@ Notes:
 
 - CodeLove's own license files ship at the repo root: `LICENSE.codelove`, `LICENSE-runtime.txt`, `license.txt`, `LICENSING.md`, `TERMS.md`.
 - The runtime source notice (`META-INF/CODELOVE-SOURCE.txt`) written by `tools/write_source_revision.py` intentionally keeps pointing at the upstream CodeLove commit — provenance stays honest.
-- horizons-lite is not affiliated with or endorsed by the LÖVE project, CodeLove, or the Defold Foundation. Defold is used as a design reference (project layout, editor/runtime separation); no Defold code is included.
+- horizon-lite is not affiliated with or endorsed by the LÖVE project, CodeLove, or the Defold Foundation. Defold is used as a design reference (project layout, editor/runtime separation); no Defold code is included.

@@ -21,7 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * Horizons-Lite typed file creation + game project scaffolding.
+ * Horizon-Lite typed file creation + game project scaffolding.
  *
  * Choosing a file type auto-places the new file in the Defold-style layout
  * (game/entities, game/scenes, data/items...) and fills in a runnable
@@ -69,7 +69,7 @@ final class HorizonsTemplates {
         body.setBackground(background(activity, Workspace.COLOR_PANEL, 18, false));
         body.setClipToOutline(true);
 
-        TextView brand = text(activity, "HORIZONS-LITE", 11, Workspace.COLOR_FOLDER);
+        TextView brand = text(activity, "HORIZON-LITE", 11, Workspace.COLOR_FOLDER);
         brand.setLetterSpacing(0.18f);
         body.addView(brand);
         TextView heading = text(activity, "New game file", 20, Workspace.COLOR_TEXT);

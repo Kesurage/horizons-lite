@@ -2,7 +2,7 @@
 
 ## 1. Open the studio
 
-Open `app/index.html` (or the standalone `download/horizons-lite/index.html`). You see: files on the left, the editor in the middle, **Preview** on the right, and a Console/Debug/Inspect dock at the bottom. It runs from a single file — save it anywhere, open it offline, it works.
+Open `app/index.html` (or the standalone `download/horizon-lite/index.html`). You see: files on the left, the editor in the middle, **Preview** on the right, and a Console/Debug/Inspect dock at the bottom. It runs from a single file — save it anywhere, open it offline, it works.
 
 ## 2. Run the sample
 
@@ -56,7 +56,6 @@ end
 ## 7. Save & share
 
 - Your project auto-saves in the browser. **Export** produces a `mygame.love` — a real LÖVE project zip that runs on desktop LÖVE 11.5 unchanged.
-- The AI (**✦ AI** or Ctrl+I): paste a Gemini/GLM/etc. key, use **Talk** to ask questions, or **Build** mode: "make a breakout game" — it writes the files and runs it.
 
 ## 8. Learn the engine
 

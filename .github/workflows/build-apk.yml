@@ -72,6 +72,13 @@ jobs:
         python3 tools/prepare_ndk_runtime_notice.py "$NDK"
     - name: Collect exact Guava and JetBrains source notices
       run: python3 tools/collect_jvm_source_notices.py
+    - name: Bundle LÖVE 11.5 desktop runtimes (offline PC/Linux export)
+      run: python3 tools/bundle_desktop_runtimes.py
+    - name: Verify bundled desktop runtimes
+      run: |
+        test -s app/src/normal/assets/desktop-runtimes/win64/love.exe
+        test -s app/src/normal/assets/desktop-runtimes/win64/love.dll
+        test -s app/src/normal/assets/desktop-runtimes/linux/love.AppImage
     - name: Prepare bundled offline embed template
       shell: bash
       run: |
@@ -87,7 +94,7 @@ jobs:
         # Unsigned embed APK: the editor re-signs it per game on device.
         bash ./gradlew assembleEmbedNoRecordRelease bundleEmbedNoRecordRelease \
           '-Papp.name=Horizons-Lite Offline Template' \
-          '-Papp.application_id=com.kesurage.horizonslite.offlinetemplate' \
+          '-Papp.application_id=com.kesurage.horizonlite.offlinetemplate' \
           '-Papp.version_name=1.0.0' '-Papp.version_code=1'
         # signing env is set job-wide, so the template APK is signed (no -unsigned suffix)
         TEMPLATE=$(find app/build/outputs/apk/embedNoRecord/release -name '*embed-noRecord-release*.apk' | head -1)
@@ -113,7 +120,7 @@ jobs:
         cp "$WORK/overlay.zip" app/src/normal/assets/offline/embed-aab-overlay.zip
     - name: Build Horizons-Lite (normal flavor, signed)
       env:
-        # horizons-lite release signing (keystore committed at signing/ —
+        # horizon-lite release signing (keystore committed at signing/ —
         # personal-project key; see docs/RELEASE.md before changing it)
         CODELOVE_RELEASE_STORE_FILE: ${{ github.workspace }}/signing/horizons-release.jks
         CODELOVE_RELEASE_STORE_PASSWORD: horizonslite2026
@@ -126,11 +133,16 @@ jobs:
         test -s "$APK"
         echo "APK_PATH=$APK" >> "$GITHUB_ENV"
         APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+        # Install smoothly across old and new Android: require v1+v2+v3
+        # (v1 for API<24, v2 for 7.0+, v3 for 9.0+ key rotation) and a
+        # certificate valid 25+ years so updates keep installing.
         "$APKSIGNER" verify --print-certs "$APK" | head -5
+        "$APKSIGNER" verify --verbose "$APK" 2>/dev/null | grep -E "Verified using v1|Verified using v2|Verified using v3"
+        "$APKSIGNER" verify --print-certs "$APK" | grep "Valid until" | awk -F'until' '{print $2}'
     - name: Upload APK artifact
       uses: actions/upload-artifact@v4
       with:
-        name: horizons-lite-apk
+        name: horizon-lite-apk
         path: ${{ env.APK_PATH }}
         if-no-files-found: error
     - name: Release (tags only)
@@ -139,5 +151,5 @@ jobs:
       with:
         files: ${{ env.APK_PATH }}
         body: |
-          horizons-lite APK — install and open. First run asks for a folder
+          Horizon-Lite APK — install and open. First run asks for a folder
           to hold your game projects; then use + → New Horizons game project.

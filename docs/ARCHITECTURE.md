@@ -1,14 +1,13 @@
 # Architecture
 
-One HTML file, nine source parts, three layers: **editor**, **runtime**, **AI** — over a virtual filesystem. Assembled by `scripts/assemble.py` (repo root scripts live at the workspace level) from `app/src/`:
+One HTML file, nine source parts, two layers: **editor** and **runtime** — over a virtual filesystem. Assembled by `scripts/assemble.py` (repo root scripts live at the workspace level) from `app/src/`:
 
 ```
 01_head.html    CSS: design tokens, responsive layout (desktop split panes,
                 ≤640px phone stacking), dark/light themes
 02_body.html    DOM: topbar / sidebar(files+assets) / tabs / editor+preview /
-                dock(console/debug/inspect) / modals(guide, settings, AI)
+                dock(console/debug/inspect) / modals(guide, settings)
 03_data.js      LÖVE API data: CALLBACKS, MODULES, COMPLETIONS, GUIDE text,
-                AI PROVIDERS (BYOK registry with buildReq/parse per provider)
 04_editor.js    textarea + highlighted <pre> layer: Lua lexer (comments,
                 strings, long strings, numbers, keywords), autocomplete popup
                 with signatures + docs, auto-pair brackets, smart Tab indent,
@@ -21,9 +20,7 @@ One HTML file, nine source parts, three layers: **editor**, **runtime**, **AI** 
                 clear+draw; input events translated to Lua callbacks
                 (keys normalized, mouse+touch unified like Android LÖVE);
                 print() → console with repeat-collapsing; error → blue screen
-07_ai.js        BYOK chat: provider registry from 03_data, Talk/Build modes,
-                context packing (project files), `-- FILE:` block parsing,
-                Apply patch / full-access auto-apply + auto-run
+07_uiextras.js  extra UI helpers (currently minimal)
 08_ui.js        App shell: tabs, settings persistence, splitters, shortcuts
                 (F1, Ctrl+Enter/S/I), templates (blank/pong/clicker/shooter/
                 platformer), guide renderer + searchable API reference, debug/
@@ -53,12 +50,10 @@ The frame loop calls `love.update(dt)` then clears with `setBackgroundColor` and
 
 - **Fengari over a hand-rolled interpreter**: real Lua 5.3 semantics (metatables, closures, coroutines) so the same code teaches/ports to desktop LÖVE.
 - **VFS in localStorage** mirrors LÖVE's "project = zip" model; export is a byte-correct `.love`.
-- **BYOK**: the app has zero backend, so AI keys never transit any server but the provider's.
 - **Vendored sources** (`vendor/love2d`, `vendor/codelove`): the upstream truth the preview API mirrors — kept in-repo (licenses respected) for study and attribution, as the project is explicitly a continuation of CodeLove's idea.
 - **Defold as reference** (not code): its editor/runtime/tool separation and "asset pipeline as first-class citizen" informed the sidebar's Asset manager and the clean editor↔runtime boundary. Its C++ core and 3D pipeline are out of scope for a single-file studio.
 
 ## Extending
 
 - Add a `love` module: add entries in `03_data.js` `_m(...)` (docs+completions) and a `makeModule(L, "name", {...})` block in `06_runtime.js`.
-- Add an AI provider: push an object with `id, name, models, buildReq(model,key,messages,sys) → {url, headers, body, parse}` into `HL.PROVIDERS`.
 - Rebuild after edits: `python3 scripts/assemble.py`.

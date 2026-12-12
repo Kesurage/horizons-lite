@@ -1,8 +1,10 @@
 name: game-cloud-build
 
-# Cross-platform game builds from the phone-only workflow.
-# Trigger manually with the .love bundle uploaded, or via the repository's
-# games/ directory. Wraps the game with the official LÖVE 11.5 binaries:
+# OPTIONAL cloud path for repo-hosted .love files (manual dispatch only).
+# PC and Linux exports now happen fully offline on the phone — the official
+# LÖVE 11.5 runtimes are bundled in the app and games are fused on device
+# (see tools/bundle_desktop_runtimes.py). This workflow stays as a redundant
+# cloud fallback and for repo-hosted games:
 #   - PC: love-11.5-win64.zip + fused game.exe (LÖVE --fused flag)
 #   - Linux: love-11.5-x86_64.AppImage wrapper script
 #   - Web: love.js 11.4.1 compatibility runtime (offline, no build needed —

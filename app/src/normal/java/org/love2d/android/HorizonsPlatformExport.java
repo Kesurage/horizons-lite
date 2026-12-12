@@ -26,9 +26,12 @@ import java.io.OutputStream;
  * Cross-platform export targets for horizons games, from a phone-only
  * workflow. Android builds stay in GameExportDialog; this panel offers:
  *
- * - PC (Windows): the .love file zipped with a launcher for the official
- *   LÖVE 11.5 win64 binaries (cloud-build workflow or a PC friend).
- * - Linux: the .love plus an AppImage-style launcher note for LÖVE 11.5.
+ * - PC (Windows): FULLY OFFLINE on-device fusion — the bundled official
+ *   LÖVE 11.5 win64 tree (assets/desktop-runtimes/win64) is zipped with the
+ *   game fused in: game.exe = love.exe + game.love (LÖVE's own --fused
+ *   format, made by byte concatenation; no build machine needed).
+ * - Linux: FULLY OFFLINE — the bundled official LÖVE 11.5 AppImage plus the
+ *   game and a run.sh launcher, zipped on device.
  * - Web: the .love bundled into a love.js 11.4.1 runtime — playable in any
  *   browser without a build machine (compatibility build).
  * - macOS / iOS: marked HELD — Xcode toolchain cannot run on Android;
@@ -71,9 +74,8 @@ final class HorizonsPlatformExport {
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(heading);
         TextView sub = new TextView(activity);
-        sub.setText("Your game runs anywhere LÖVE 11 runs. PC and Linux builds "
-                + "are prepared here and finished by the cloud-build workflow; "
-                + "Web export works fully offline on this phone.");
+        sub.setText("Your game runs anywhere LÖVE 11 runs. PC, Linux and Web "
+                + "builds are made right here on this phone — fully offline.");
         sub.setTextColor(Workspace.COLOR_MUTED);
         sub.setTextSize(13);
         header.addView(sub);
@@ -84,13 +86,13 @@ final class HorizonsPlatformExport {
         options.setPadding(dp(20), dp(4), dp(20), dp(4));
         Dialog chooser = new CodeLoveNotice.HostDialog(activity);
 
-        addPlatform(activity, options, "PC (Windows)", "cloud-build: .love + LÖVE 11.5 win64 "
-                + "launcher → exe zip back to Downloads", "PC", () -> {
+        addPlatform(activity, options, "PC (Windows)", "offline: fused game.exe + official "
+                + "LÖVE 11.5 win64 runtime — one zip, runs on any 64-bit Windows", "PC", () -> {
             chooser.dismiss();
             exportBundle(activity, storage, projectName, "pc", "zip");
         });
-        addPlatform(activity, options, "Linux", "cloud-build: .love + LÖVE 11.5 AppImage "
-                + "launcher → runnable zip", "LNX", () -> {
+        addPlatform(activity, options, "Linux", "offline: official LÖVE 11.5 AppImage "
+                + "with your game + launcher script — one zip, runs on any 64-bit Linux", "LNX", () -> {
             chooser.dismiss();
             exportBundle(activity, storage, projectName, "linux", "zip");
         });
@@ -195,8 +197,11 @@ final class HorizonsPlatformExport {
      * Stages the .love bundle (same path GameExportPackage uses) and saves a
      * platform bundle through the document picker.
      *
-     * - PC / Linux: the .love plus a README pointing at the repo's
-     *   game-cloud-build workflow (the phone cannot run the PC toolchain).
+     * - PC: a fully offline fused build — the official LÖVE 11.5 win64 tree
+     *   from assets/desktop-runtimes/win64 with game.exe = love.exe + .love
+     *   (LÖVE's fused format: the exe loads the appended package on its own).
+     * - Linux: the official LÖVE 11.5 AppImage from assets/desktop-runtimes
+     *   plus game.love and a run.sh launcher.
      * - Web: a fully playable love.js build made on device — index.html +
      *   game.js + game.data generated from the .love and the lovejs-web
      *   runtime shipped in the app assets.
@@ -216,15 +221,14 @@ final class HorizonsPlatformExport {
                     out.getFD().sync();
                 }
                 File bundle;
-                String note = null;
                 if ("web".equals(platform)) {
                     bundle = buildWebBundle(activity, temp, title);
+                } else if ("pc".equals(platform)) {
+                    bundle = buildPcBundle(activity, temp, title);
                 } else {
-                    bundle = temp;
-                    note = "cloud-build";
+                    bundle = buildLinuxBundle(activity, temp, title);
                 }
                 final File ready = bundle;
-                final String extra = note;
                 activity.runOnUiThread(() -> {
                     Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -234,7 +238,7 @@ final class HorizonsPlatformExport {
                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                             | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                     stagedFile = ready;
-                    stagedNote = extra;
+                    stagedNote = null;
                     try {
                         activity.startActivityForResult(intent, REQUEST_SAVE_WEB);
                     } catch (RuntimeException e) {
@@ -243,8 +247,131 @@ final class HorizonsPlatformExport {
                 });
             } catch (IOException | RuntimeException e) {
                 if (temp != null) temp.delete();
+                reportFailure(activity, platform, e);
             }
         }, "horizons-export-" + platform).start();
+    }
+
+    private static void reportFailure(Activity activity, String platform, Exception e) {
+        final String message = e.getMessage() == null ? e.toString() : e.getMessage();
+        activity.runOnUiThread(() ->
+                android.widget.Toast.makeText(activity,
+                        platform + " export failed: " + message,
+                        android.widget.Toast.LENGTH_LONG).show());
+    }
+
+    /** True when the official LÖVE 11.5 win64 runtime tree is bundled. */
+    private static boolean haveWindowsRuntime(Activity activity) {
+        try (java.io.InputStream in = activity.getAssets()
+                .open("desktop-runtimes/win64/love.exe")) {
+            return in.read(new byte[64]) > 0;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** True when the official LÖVE 11.5 AppImage is bundled. */
+    private static boolean haveLinuxRuntime(Activity activity) {
+        try (java.io.InputStream in = activity.getAssets()
+                .open("desktop-runtimes/linux/love.AppImage")) {
+            return in.read(new byte[64]) > 0;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * PC bundle: the complete official win64 runtime plus the fused game.
+     * love.exe becomes <game>.exe with the .love appended — exactly what
+     * `cat love.exe game.love > game.exe` produces on a PC, and LÖVE loads
+     * the appended package with no arguments needed.
+     */
+    private static File buildPcBundle(Activity activity, File loveFile, String title)
+            throws IOException {
+        if (!haveWindowsRuntime(activity)) {
+            throw new IOException("LÖVE 11.5 win64 runtime not bundled in this build");
+        }
+        File outDir = new File(activity.getCacheDir(), "horizons-pc");
+        if (outDir.isDirectory()) deleteTree(outDir);
+        if (!outDir.mkdirs()) throw new IOException("cache unavailable");
+        String game = safeName(title);
+
+        // 1. copy the whole official runtime (exe, dlls, license)
+        copyAssetTree(activity, "desktop-runtimes/win64", outDir);
+
+        // 2. fuse: game.exe = love.exe bytes + .love bytes
+        File loveExe = new File(outDir, "love.exe");
+        File fused = new File(outDir, game + ".exe");
+        try (FileOutputStream out = new FileOutputStream(fused)) {
+            copyFileInto(loveExe, out);
+            copyFileInto(loveFile, out);
+            out.getFD().sync();
+        }
+        if (!loveExe.delete()) throw new IOException("could not replace love.exe");
+        // lovec.exe stays as the console variant; drop it to keep the zip lean
+        new File(outDir, "lovec.exe").delete();
+        new File(outDir, "game.ico").delete();
+        new File(outDir, "love.ico").delete();
+
+        // 3. README: how to run
+        writeFile(outDir, "RUN-FIRST.txt", (
+                game + " — PC (Windows) build\r\n\r\n"
+                + "Unzip anywhere and double-click " + game + ".exe.\r\n"
+                + "It is the official LÖVE 11.5 runtime with your game fused in;\r\n"
+                + "no install, no dependencies, works on 64-bit Windows 7+.\r\n\r\n"
+                + "Made fully offline on your phone with horizon-lite.\r\n").getBytes(
+                java.nio.charset.StandardCharsets.UTF_8));
+
+        // 4. zip it
+        File zip = new File(outDir.getParentFile(), game + "-pc-windows.zip");
+        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
+                new FileOutputStream(zip))) {
+            addZipFile(zos, outDir, outDir);
+        }
+        return zip;
+    }
+
+    /**
+     * Linux bundle: the official AppImage + game.love + run.sh.
+     * The AppImage is self-contained; run.sh launches it with the game.
+     */
+    private static File buildLinuxBundle(Activity activity, File loveFile, String title)
+            throws IOException {
+        if (!haveLinuxRuntime(activity)) {
+            throw new IOException("LÖVE 11.5 AppImage not bundled in this build");
+        }
+        File outDir = new File(activity.getCacheDir(), "horizons-linux");
+        if (outDir.isDirectory()) deleteTree(outDir);
+        if (!outDir.mkdirs()) throw new IOException("cache unavailable");
+        String game = safeName(title);
+
+        copyAsset(activity, "desktop-runtimes/linux/love.AppImage", outDir, "love.AppImage");
+        writeFile(outDir, "game.love", readFileBytes(loveFile));
+        writeFile(outDir, "run.sh", ("#!/bin/sh\nDIR=$(dirname \"$0\")\n"
+                + "exec \"$DIR/love.AppImage\" \"$DIR/game.love\"\n").getBytes(
+                java.nio.charset.StandardCharsets.UTF_8));
+        writeFile(outDir, "RUN-FIRST.txt", (
+                game + " — Linux (x86_64) build\n\n"
+                + "Unzip, then:\n  chmod +x run.sh love.AppImage\n  ./run.sh\n\n"
+                + "The official LÖVE 11.5 AppImage with your game; works on any\n"
+                + "64-bit Linux with FUSE (or --appimage-extract-and-run).\n\n"
+                + "Made fully offline on your phone with horizon-lite.\n").getBytes(
+                java.nio.charset.StandardCharsets.UTF_8));
+
+        File zip = new File(outDir.getParentFile(), game + "-linux.zip");
+        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
+                new FileOutputStream(zip))) {
+            addZipFile(zos, outDir, outDir);
+        }
+        return zip;
+    }
+
+    private static void copyFileInto(File source, FileOutputStream out) throws IOException {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(source)) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
     }
 
     private static File stagedFile;
@@ -432,7 +559,6 @@ final class HorizonsPlatformExport {
         }
         final android.net.Uri target = data.getData();
         final File staged = stagedFile;
-        final String note = stagedNote;
         new Thread(() -> {
             try (java.io.FileInputStream fi = new java.io.FileInputStream(staged);
                  OutputStream out = activity.getContentResolver().openOutputStream(target, "wt")) {
@@ -441,9 +567,8 @@ final class HorizonsPlatformExport {
                 while ((n = fi.read(buf)) > 0) out.write(buf, 0, n);
                 out.flush();
                 activity.runOnUiThread(() ->
-                        android.widget.Toast.makeText(activity, note == null
-                                ? "Bundle saved — host the folder or zip anywhere"
-                                : "Saved — the cloud-build workflow finishes PC/Linux builds",
+                        android.widget.Toast.makeText(activity,
+                                "Bundle saved — unzip and run on the target machine",
                                 android.widget.Toast.LENGTH_LONG).show());
             } catch (IOException | RuntimeException e) {
                 activity.runOnUiThread(() ->

@@ -1,8 +1,8 @@
 # The horizons framework — API guide
 
 The framework lives in your project at `lib/horizons/` and gives LÖVE a
-Godot-style scene tree with a Defold-style project layout. This is the same
-reference the built-in AI assistant knows.
+Godot-style scene tree with a Defold-style project layout. This is the
+reference for every horizon project.
 
 ## Project layout (created by "+ → New Horizons game project")
 

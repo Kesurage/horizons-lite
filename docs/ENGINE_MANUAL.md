@@ -1,14 +1,14 @@
-# horizons-lite — Engine Manual
+# horizon-lite — Engine Manual
 
-*The complete guide to LÖVE-style game development in horizons-lite — written for people who have never used LÖVE.*
+*The complete guide to LÖVE-style game development in horizon-lite — written for people who have never used LÖVE.*
 
-This manual teaches the engine itself: how a LÖVE game is structured, how every module works, what the numbers mean, and how horizons-lite's preview implements them. Read it top to bottom for a course, or jump to a section as a reference.
+This manual teaches the engine itself: how a LÖVE game is structured, how every module works, what the numbers mean, and how horizon-lite's preview implements them. Read it top to bottom for a course, or jump to a section as a reference.
 
 ---
 
-## 1. What LÖVE is (and what horizons-lite gives you)
+## 1. What LÖVE is (and what horizon-lite gives you)
 
-horizons-lite is a native Android studio (built on the CodeLove codebase) plus a companion web IDE; both run real LÖVE code. LÖVE (love2d.org) is a game **framework**, not an engine with an editor. You write plain Lua files; the framework calls your functions 60 times a second and draws whatever you asked for. There is no scene editor, no property panel — just code. That is exactly the philosophy CodeLove brought to Android and horizons-lite brings to any browser.
+horizon-lite is a native Android studio (built on the CodeLove codebase) plus a companion web IDE; both run real LÖVE code. LÖVE (love2d.org) is a game **framework**, not an engine with an editor. You write plain Lua files; the framework calls your functions 60 times a second and draws whatever you asked for. There is no scene editor, no property panel — just code. That is exactly the philosophy CodeLove brought to Android and horizon-lite brings to any browser.
 
 A LÖVE "game" is a folder (or zip) containing at minimum:
 
@@ -19,7 +19,7 @@ mygame/
   assets...     images, sounds, fonts (optional)
 ```
 
-Zipped, that folder becomes `mygame.love`, which runs on desktop LÖVE. In horizons-lite, the **Project files** panel *is* that folder; **Run** boots it in the preview; **Export** zips it into a real `.love`.
+Zipped, that folder becomes `mygame.love`, which runs on desktop LÖVE. In horizon-lite, the **Project files** panel *is* that folder; **Run** boots it in the preview; **Export** zips it into a real `.love`.
 
 ## 2. The game loop — the only theory you need
 
@@ -97,7 +97,7 @@ function love.mousepressed(x, y, button, istouch)   -- one handler = mouse AND p
 end
 ```
 
-On Android, a touch also arrives as a `mousepressed` with `istouch = true` — so mouse-only games are already touch-playable. (horizons-lite does the same in preview.)
+On Android, a touch also arrives as a `mousepressed` with `istouch = true` — so mouse-only games are already touch-playable. (horizon-lite does the same in preview.)
 
 ## 4. Drawing — `love.graphics`
 
@@ -145,7 +145,7 @@ love.graphics.draw(hero, x, y, r, sx, sy)    -- rotation radians, scale
 love.graphics.draw(hero, x, y, 0, 2, 2)     -- twice the size
 ```
 
-In horizons-lite, upload the image first (sidebar → Assets → ＋ upload); the name you upload is the name the Lua reads.
+In horizon-lite, upload the image first (sidebar → Assets → ＋ upload); the name you upload is the name the Lua reads.
 
 ### The transform stack (camera, rotation)
 
@@ -162,7 +162,7 @@ This is how cameras work: `push → translate(-camera.x, -camera.y) → draw wor
 
 ## 5. Files — `love.filesystem`
 
-The project folder *is* the filesystem. Reads and writes go through it (horizons-lite backs it with browser storage; desktop LÖVE backs it with the `.love` zip + a save dir).
+The project folder *is* the filesystem. Reads and writes go through it (horizon-lite backs it with browser storage; desktop LÖVE backs it with the `.love` zip + a save dir).
 
 ```lua
 local data = love.filesystem.read("levels/1.txt")   -- nil if missing
@@ -216,7 +216,7 @@ function love.conf(t)
 end
 ```
 
-horizons-lite reads `width/height/title` at Run and sizes the preview canvas.
+horizon-lite reads `width/height/title` at Run and sizes the preview canvas.
 
 ## 9. Structuring bigger games
 
@@ -261,7 +261,7 @@ function Player:draw() love.graphics.circle("fill", self.x, self.y, 10) end
 return Player
 ```
 
-## 10. Debugging in horizons-lite
+## 10. Debugging in horizon-lite
 
 - **`print()` → Console tab.** Everything: values, tables (`print(#list)`), markers. Repeats collapse automatically.
 - **Debug tab**: live FPS, frame time, draw calls per frame, frame count, heap.
@@ -273,7 +273,7 @@ return Player
 
 Code you write here is real LÖVE code. What differs:
 
-| Thing | horizons-lite preview | desktop LÖVE 11.5 |
+| Thing | horizon-lite preview | desktop LÖVE 11.5 |
 | --- | --- | --- |
 | VM | Lua 5.3 (Fengari) | LuaJIT (5.1-compatible) |
 | graphics backend | 2D canvas | OpenGL/Vulkan |
@@ -290,4 +290,4 @@ Bounce with walls: reverse velocity on bounds. Orbit: `x = cx + r*cos(t); y = cy
 
 ---
 
-*horizons-lite vendors the LÖVE 11.5 source (`vendor/love2d`, zlib license) and CodeLove (`vendor/codelove`, GPL-3.0) for reference; the preview API mirrors their documented behavior. Fengari (MIT) powers the Lua VM.*
+*horizon-lite vendors the LÖVE 11.5 source (`vendor/love2d`, zlib license) and CodeLove (`vendor/codelove`, GPL-3.0) for reference; the preview API mirrors their documented behavior. Fengari (MIT) powers the Lua VM.*

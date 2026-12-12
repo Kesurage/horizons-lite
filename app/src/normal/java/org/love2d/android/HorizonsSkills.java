@@ -447,7 +447,7 @@ final class HorizonsSkills {
                 + "4. File writes: hz.save uses love.filesystem — works everywhere including "
                 + "Web IndexedDB. Never write absolute paths.\n"
                 + "5. PC/Linux export from the phone: the app writes the .love bundle; the "
-                + "horizons-lite repo's 'game-cloud-build' workflow (Actions tab) wraps it with "
+                + "horizon-lite repo's 'game-cloud-build' workflow (Actions tab) wraps it with "
                 + "the official LÖVE 11.5 binaries — win64 exe zip and AppImage zip — and "
                 + "returns them as downloadable artifacts.\n"
                 + "6. macOS/iOS: HELD — needs Xcode on a Mac or a cloud CI with the Apple "

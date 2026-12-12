@@ -36,7 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Horizons-Lite AI assistant — BYOK (bring your own key).
+ * Horizon-Lite AI assistant — BYOK (bring your own key).
  * Keys live only in this device's SharedPreferences and requests go straight
  * from the app to the chosen provider.
  *
@@ -108,9 +108,15 @@ final class HorizonsAi {
     private static String provider = "deepseek";
     private static String mode = "talk";
     private static boolean running;
+    private static volatile boolean stopRequested;
     private static final List<String[]> history = new ArrayList<>(); // {role, content}
 
-    // ---------------------------------------------------------------- sheet
+    // status strip views (rebuilt on every show())
+    private static Button providerChipView;
+    private static TextView keyDot;
+    private static TextView modeChipView;
+
+    // ------------------------------------------------------------ show / reopen
     static Dialog show(Activity a, Host h) {
         activity = a;
         host = h;
@@ -140,6 +146,32 @@ final class HorizonsAi {
         head.addView(iconButton("⚙", v -> toggleSettings()), iconParams());
         head.addView(iconButton("✕", v -> dismiss()), iconParams());
         body.addView(head);
+
+        // status strip: provider · key state · mode — one glance control
+        LinearLayout strip = new LinearLayout(activity);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.setPadding(dp(10), dp(4), dp(10), dp(4));
+        strip.setBackground(box(Workspace.COLOR_FIELD, 10, false));
+        LinearLayout.LayoutParams stripLp = new LinearLayout.LayoutParams(-1, -2);
+        stripLp.bottomMargin = dp(8);
+        Button providerChip = smallButton("", Workspace.COLOR_FIELD);
+        providerChip.setOnClickListener(v -> showProviderPicker());
+        keyDot = new TextView(activity);
+        keyDot.setTextSize(11);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(-2, -2);
+        dotLp.leftMargin = dp(8);
+        strip.addView(providerChip, new LinearLayout.LayoutParams(-2, -2));
+        strip.addView(keyDot, dotLp);
+        TextView modeChip = text(mode.equals("build") ? "BUILD" : "TALK", 10, Workspace.COLOR_FOLDER);
+        modeChip.setTypeface(Typeface.DEFAULT_BOLD);
+        modeChip.setLetterSpacing(0.08f);
+        TextView spacer2 = new TextView(activity);
+        strip.addView(spacer2, new LinearLayout.LayoutParams(0, 1, 1f));
+        strip.addView(modeChip, new LinearLayout.LayoutParams(-2, -2));
+        providerChipView = providerChip;
+        modeChipView = modeChip;
+        body.addView(strip, stripLp);
 
         // settings sheet (key/model/url/full-access)
         settingsSheet = new LinearLayout(activity);
@@ -189,6 +221,13 @@ final class HorizonsAi {
         emptyState.addView(sub, sLp);
         chatList.addView(emptyState);
 
+        // Reopen keeps the session: replay stored history as bubbles.
+        if (!history.isEmpty()) {
+            for (String[] m : history) {
+                bubble(m[0], m[1]);
+            }
+        }
+
         status = text("", 11, Workspace.COLOR_MUTED);
         body.addView(status, rowParams());
 
@@ -212,7 +251,7 @@ final class HorizonsAi {
         rowIn.setGravity(Gravity.BOTTOM);
         rowIn.addView(iconButton("+", v -> showAttachMenu()), iconParams());
         modelPill = smallButton(providerLabel(), Workspace.COLOR_FIELD);
-        modelPill.setOnClickListener(v -> cycleProvider());
+        modelPill.setOnClickListener(v -> showProviderPicker());
         LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(-2, dp(34));
         pillLp.leftMargin = dp(4);
         rowIn.addView(modelPill, pillLp);
@@ -221,7 +260,15 @@ final class HorizonsAi {
         sendButton = smallButton("↑", Workspace.COLOR_FOLDER);
         sendButton.setTextSize(16);
         sendButton.setBackground(circle(Workspace.COLOR_FOLDER));
-        sendButton.setOnClickListener(v -> send());
+        sendButton.setOnClickListener(v -> {
+            if (running) {
+                stopRequested = true;
+                sendButton.setEnabled(false);
+                status.setText("stopping…");
+            } else {
+                send();
+            }
+        });
         rowIn.addView(sendButton, iconParams());
         composer.addView(rowIn, new LinearLayout.LayoutParams(-1, -2));
         body.addView(composer, rowParams());
@@ -408,6 +455,7 @@ final class HorizonsAi {
         card.setPadding(dp(8), dp(6), dp(8), dp(6));
         card.setBackground(box(Workspace.COLOR_PANEL, 14, true));
         addItem(menu, card, "Attach current file to next message", () -> attachCurrentFile());
+        addItem(menu, card, "Provider & model…", () -> showProviderPicker());
         addItem(menu, card, "Skills…", () -> showSkillsManager());
         addItem(menu, card, "Clear conversation", () -> {
             history.clear();
@@ -417,6 +465,7 @@ final class HorizonsAi {
         });
         addItem(menu, card, mode.equals("build") ? "Switch to Talk mode" : "Switch to Build mode",
                 () -> setMode(mode.equals("talk") ? "build" : "talk"));
+        addItem(menu, card, "Settings…", () -> toggleSettings());
         menu.setContentView(card);
         menu.setCanceledOnTouchOutside(true);
         menu.show();
@@ -467,19 +516,117 @@ final class HorizonsAi {
                 : "Talk mode ON — I explain; ask before writing.");
     }
 
-    private static void cycleProvider() {
-        int idx = index();
-        provider = PROVIDER_IDS[(idx + 1) % PROVIDER_IDS.length];
-        prefs().edit().putString(KEY_PROVIDER, provider).apply();
-        refreshProviderUi();
-        boolean tools = PROVIDER_TOOLS[index()];
-        bubble("system", providerLabel() + (tools
-                ? " — agent harness active (tools + skills)."
-                : " — single-shot replies (no tool loop on this provider)."));
+    // -------------------------------------------------------- provider picker
+    private static Dialog pickerDialog;
+
+    /**
+     * Direct provider control: a sheet listing every provider with its model,
+     * key status and harness capability. Selecting one switches immediately —
+     * no blind cycling through the pill.
+     */
+    private static void showProviderPicker() {
+        if (pickerDialog != null && pickerDialog.isShowing()) return;
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(10));
+        card.setBackground(box(Workspace.COLOR_PANEL, 16, false));
+
+        TextView heading = text("Provider", 17, Workspace.COLOR_TEXT);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(heading);
+        TextView hint = text("Your key stays on this device. Local needs no key.",
+                11, Workspace.COLOR_MUTED);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(-1, -2);
+        hLp.topMargin = dp(4);
+        card.addView(hint, hLp);
+
+        ScrollView list = new ScrollView(activity);
+        LinearLayout rows = new LinearLayout(activity);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < PROVIDER_IDS.length; i++) {
+            final String id = PROVIDER_IDS[i];
+            boolean keyPresent = !PROVIDER_NEEDS_KEY[i]
+                    || !prefs().getString("key_" + id, "").trim().isEmpty();
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(box(Workspace.COLOR_FIELD, 10, false));
+            LinearLayout top = new LinearLayout(activity);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = text(PROVIDER_NAMES[i], 14, Workspace.COLOR_TEXT);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            top.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView dot = text(keyPresent ? "●" : "○", 12,
+                    keyPresent ? Workspace.COLOR_IMAGE : Workspace.COLOR_DANGER);
+            dot.setText(keyPresent ? "● keyed" : "○ no key");
+            top.addView(dot, new LinearLayout.LayoutParams(-2, -2));
+            row.addView(top, new LinearLayout.LayoutParams(-1, -2));
+            TextView meta = text(PROVIDER_MODELS[i] + (PROVIDER_TOOLS[i]
+                    ? " · agent harness" : " · single-shot"), 11, Workspace.COLOR_MUTED);
+            LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(-1, -2);
+            mLp.topMargin = dp(3);
+            row.addView(meta, mLp);
+            if (id.equals(provider)) {
+                TextView active = text("ACTIVE", 9, Workspace.COLOR_FOLDER);
+                active.setTypeface(Typeface.DEFAULT_BOLD);
+                active.setLetterSpacing(0.08f);
+                LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(-1, -2);
+                aLp.topMargin = dp(4);
+                row.addView(active, aLp);
+            }
+            row.setClickable(true);
+            row.setOnClickListener(v -> {
+                if (pickerDialog != null && pickerDialog.isShowing()) pickerDialog.dismiss();
+                if (!id.equals(provider)) {
+                    provider = id;
+                    prefs().edit().putString(KEY_PROVIDER, id).apply();
+                    refreshProviderUi();
+                    bubble("system", PROVIDER_NAMES[i] + (PROVIDER_TOOLS[i]
+                            ? " — agent harness active (tools + skills)."
+                            : " — single-shot replies (no tool loop)."));
+                }
+            });
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
+            rLp.topMargin = dp(6);
+            rows.addView(row, rLp);
+        }
+        list.addView(rows, new ViewGroup.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        lLp.topMargin = dp(8);
+        card.addView(list, lLp);
+
+        pickerDialog = new CodeLoveNotice.HostDialog(activity);
+        pickerDialog.setContentView(card);
+        pickerDialog.setCanceledOnTouchOutside(true);
+        pickerDialog.show();
+        Window w = pickerDialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setDimAmount(0.4f);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.graphics.Rect visible = new android.graphics.Rect();
+            activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
+            int width = visible.width() > 0 ? visible.width() : activity.getResources().getDisplayMetrics().widthPixels;
+            w.setLayout(Math.min(width - dp(24), dp(420)), (int) (width * 0.95f));
+        }
     }
 
     private static void refreshProviderUi() {
         modelPill.setText(providerLabel());
+        String model = modelField.getText().toString().trim();
+        boolean keyPresent = !PROVIDER_NEEDS_KEY[index()]
+                || !keyField.getText().toString().trim().isEmpty();
+        if (providerChipView != null) {
+            providerChipView.setText(providerLabel() + (model.isEmpty() ? "" : " · " + model));
+        }
+        if (keyDot != null) {
+            keyDot.setText(keyPresent ? "● keyed" : "○ no key");
+            keyDot.setTextColor(keyPresent ? Workspace.COLOR_IMAGE : Workspace.COLOR_DANGER);
+        }
+        if (modeChipView != null) {
+            modeChipView.setText(mode.equals("build") ? "BUILD" : "TALK");
+        }
         keyField.setHint(PROVIDER_NEEDS_KEY[index()] ? "API key (" + providerLabel() + ")" : "no key needed (local)");
         modelField.setHint("Model id (" + modelFor(provider) + ")");
         urlField.setVisibility(provider.equals("custom") ? View.VISIBLE : View.GONE);
@@ -532,7 +679,9 @@ final class HorizonsAi {
         chatList.removeView(emptyState);
         bubble("user", question);
         running = true;
-        sendButton.setEnabled(false);
+        stopRequested = false;
+        sendButton.setEnabled(true);
+        sendButton.setText("■");
         status.setText("thinking with " + providerLabel() + " …");
 
         final List<String[]> convo = new ArrayList<>(history);
@@ -544,14 +693,30 @@ final class HorizonsAi {
             } catch (final Exception e) {
                 final String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 ui(() -> {
-                    running = false;
-                    sendButton.setEnabled(true);
-                    status.setText("request failed");
-                    bubble("system", "⚠ " + msg
-                            + "\nCheck key/model — and that the device is online (or the local server is running).");
+                    if (stopRequested) {
+                        running = false;
+                        sendButton.setEnabled(true);
+                        sendButton.setText("↑");
+                        status.setText("stopped");
+                        bubble("system", "Stopped — the reply was discarded.");
+                    } else {
+                        running = false;
+                        sendButton.setEnabled(true);
+                        sendButton.setText("↑");
+                        status.setText("request failed");
+                        bubble("system", "⚠ " + msg
+                                + "\nCheck key/model — and that the device is online (or the local server is running).");
+                    }
                 });
             }
         }, "horizons-ai").start();
+    }
+
+    /** Shared reset for every exit path: send button back to ↑, not running. */
+    private static void resetSendUi() {
+        running = false;
+        sendButton.setEnabled(true);
+        sendButton.setText("↑");
     }
 
     /**
@@ -566,6 +731,7 @@ final class HorizonsAi {
         msgs.add(new String[]{"user", question});
         for (int turn = 0; turn < AGENT_TURNS_MAX; turn++) {
             JSONObject resp = callProvider(sys, msgs, apiKey, model, customUrl, useTools);
+            if (stopRequested) throw new InterruptedException("stopped");
             final String text = extractText(resp);
             JSONArray toolCalls = extractToolCalls(resp);
             if (toolCalls == null || toolCalls.length() == 0) {
@@ -655,8 +821,7 @@ final class HorizonsAi {
     private static void finishAnswer(final String reply, String question, String model, boolean lethal) {
         if (reply == null || reply.isEmpty()) {
             ui(() -> {
-                running = false;
-                sendButton.setEnabled(true);
+                resetSendUi();
                 status.setText("empty reply");
             });
             return;
@@ -665,8 +830,7 @@ final class HorizonsAi {
         history.add(new String[]{"assistant", reply});
         while (history.size() > HISTORY_MAX) history.remove(0);
         ui(() -> {
-            running = false;
-            sendButton.setEnabled(true);
+            resetSendUi();
             status.setText("done — " + providerLabel() + " · " + model);
             bubble("assistant", reply);
             if (mode.equals("build")) handleBuildReply(reply, lethal);
@@ -735,7 +899,7 @@ final class HorizonsAi {
 
     // ---------------------------------------------------------------- prompt
     private static String FRAMEWORK_DOC = String.join("\n",
-        "HORIZONS-LITE ENGINE REFERENCE (LÖVE 11.5 on Android, LuaJIT 5.1 — avoid Lua 5.2+ only syntax)",
+        "HORIZON-LITE ENGINE REFERENCE (LÖVE 11.5 on Android, LuaJIT 5.1 — avoid Lua 5.2+ only syntax)",
         "main.lua calls hz.boot{start=\"game.scenes.world\", seed=N}, hz.update(dt), hz.draw(), hz.keypressed/keyreleased, hz.pointer_down/up/move, hz.touch_*.",
         "lib/horizons exposes:",
         "- hz.Node: Godot-style node. Node.new(name); fields children/parent/active/dead. Override init(), ready(), process(dt), draw(), on_key(key), on_pointer_down/up/move(x,y,istouch). tree:add(child), tree:remove(child), node:kill().",
@@ -753,7 +917,7 @@ final class HorizonsAi {
         "Entities stream in around the player from biome scatter rules; harvested keys persist via world overrides.",
         "Drawing is LÖVE 11 API: love.graphics.setColor(0-255), rectangle/circle/arc/line/polygon/points, print/printf, newFont/setFont; images only from uploaded assets via love.graphics.newImage(\"file.png\").",
         "Physics/audio/shaders are stubs — design without them.",
-        "EXPORT TARGETS: Android (in-app APK/AAB, fully offline); Web (in-app love.js bundle — playable in any browser, works from the phone); PC Windows + Linux (export the .love, then the repo's game-cloud-build workflow wraps it with official LÖVE 11.5 binaries and returns an exe zip / AppImage zip); macOS and iOS are HELD (Apple toolchain cannot run on Android — needs a Mac or cloud CI with Xcode; explain the steps when asked).");
+        "EXPORT TARGETS: Android (in-app APK/AAB, fully offline); Web (in-app love.js bundle — playable in any browser, works from the phone); PC Windows + Linux (in-app, fully offline: the official LÖVE 11.5 win64/AppImage runtimes are bundled in the app and the game is fused in on device — one zip out, runs on any 64-bit Windows/Linux machine); macOS and iOS are HELD (Apple toolchain cannot run on Android — needs a Mac or cloud CI with Xcode; explain the steps when asked).");
 
     private static String buildSystemPrompt() {
         String skills = HorizonsSkills.catalog(HorizonsSkills.load(activity));
@@ -769,7 +933,7 @@ final class HorizonsAi {
             sb.append("code questions about the project.");
         }
         if (mode.equals("talk")) {
-            sb.append("\n\nYou are the Horizons-Lite assistant. Answer concisely with real, complete Lua code in fenced blocks. The user is on a phone.");
+            sb.append("\n\nYou are the Horizon-Lite assistant. Answer concisely with real, complete Lua code in fenced blocks. The user is on a phone.");
         } else {
             sb.append("\n\nBUILD MODE: You modify the user's game project. For every file you create or change, output a fenced lua block that starts with a line '-- FILE: <relative/path.lua>' followed by the COMPLETE file content. Keep main.lua as the entry (it already calls hz.boot). Use only the project layout above; add new entities under game/entities, scenes under game/scenes, items under data/items, generation rules into game/world/biomes.lua. Explain briefly BEFORE the code what you are building and after the code what to try. No physics/audio/shaders.")
                     .append("\n\nPROJECT TREE:\n").append(host != null ? host.projectTree() : "(unknown)")
