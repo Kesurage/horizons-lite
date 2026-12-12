@@ -610,10 +610,11 @@ final class HorizonsHandler {
                         history.add(new String[]{"assistant", reply});
                         history.add(new String[]{"user", feed.toString()});
                         trace.append("read ").append(given).append(" file(s); ");
+                        final int readCount = given;
                         ui(() -> {
                             status.setText("reading requested files… (" + (round + 1)
                                 + "/" + READ_ROUNDS_MAX + ")");
-                            bubble("system", "📄 reading " + given
+                            bubble("system", "📄 reading " + readCount
                                 + " file(s) you asked for…");
                         });
                         runRound(apiKey, web, round + 1, trace);
