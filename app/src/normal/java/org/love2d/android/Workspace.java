@@ -2112,6 +2112,32 @@ public final class Workspace {
         ArrayList<Row> rows = new ArrayList<Row>();
         collect(treeRoot, 0, query, rows);
 
+        // Folder management: when the main folder was narrowed into a
+        // sub-folder, offer one tap back up the chain toward the real root.
+        if (!workspaceParentChain.isEmpty() && query.isEmpty()) {
+            File parent = workspaceParentChain.get(workspaceParentChain.size() - 1);
+            LinearLayout up = new LinearLayout(activity);
+            up.setOrientation(LinearLayout.HORIZONTAL);
+            up.setGravity(Gravity.CENTER_VERTICAL);
+            up.setPadding(dp(4), dp(4), dp(4), dp(4));
+            TextView arrow = new TextView(activity);
+            arrow.setText("↑");
+            arrow.setTextColor(COLOR_FOLDER);
+            arrow.setTextSize(15);
+            up.addView(arrow, new LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView label = new TextView(activity);
+            label.setText("Up to " + parent.getName());
+            label.setTextColor(COLOR_FOLDER);
+            label.setTextSize(13);
+            label.setSingleLine(true);
+            up.addView(label, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            up.setOnClickListener(v -> popMainFolder());
+            up.setBackground(box(COLOR_FIELD, 10, false));
+            treeBox.addView(up, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
         if (rows.isEmpty()) {
             TextView note = new TextView(activity);
             treeLanguageNote = note;
@@ -2273,12 +2299,42 @@ public final class Workspace {
         line.addView(label, new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        // Game-root tag: a folder holding game.project/main.lua is a game
+        // root, distinct from the plain asset folders inside it.
+        if (row.dir && depthOfRow(row) < 2 && isGameRoot(row.file)) {
+            TextView tag = new TextView(activity);
+            tag.setText(" game ");
+            tag.setTextColor(COLOR_OUTER);
+            tag.setTextSize(9);
+            tag.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            tag.setBackground(box(COLOR_FOLDER, 6, false));
+            tag.setPadding(dp(4), dp(1), dp(4), dp(1));
+            LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tagLp.leftMargin = dp(6);
+            line.addView(tag, tagLp);
+        }
+
         line.setOnClickListener(v -> onRowClicked(row));
         line.setOnLongClickListener(v -> {
             showRowMenu(row, v);
             return true;
         });
         return line;
+    }
+
+    /** Depth of a rendered row relative to the current tree root. */
+    private int depthOfRow(Row row) {
+        File root = activeSafStorage != null ? activeProject : gamesDir;
+        if (root == null) return row.depth;
+        int depth = 0;
+        File cur = row.file;
+        while (cur != null && !sameFile(cur, root)) {
+            depth++;
+            cur = cur.getParentFile();
+            if (depth > 16) break;
+        }
+        return depth;
     }
 
     /** Pasta de projeto (filho direto da pasta de jogos) que contem este arquivo. */
@@ -2683,6 +2739,8 @@ public final class Workspace {
 
     static void handleActivityResult(Activity activity, int requestCode,
                                      int resultCode, Intent data) {
+        // AI skill imports (zip / folder) are handled by the assistant itself.
+        if (HorizonsAi.handleSkillImportResult(requestCode, resultCode, data)) return;
         if (requestCode == REQUEST_IMPORT_LOVE_FILE || requestCode == REQUEST_IMPORT_LOVE_DESTINATION) {
             Workspace workspace = currentInstance;
             if (workspace != null && workspace.activity == activity && !workspace.disposed) {
@@ -2705,6 +2763,7 @@ public final class Workspace {
             }
         }
         if (GameExportDialog.handleIconResult(activity, requestCode, resultCode, data)) return;
+        if (HorizonsPlatformExport.handleResult(activity, requestCode, resultCode, data)) return;
         if (GameExportPackage.handleResult(activity, requestCode, resultCode, data)) return;
         if (!BuildConfig.FLAVOR.startsWith("embed")) {
             try {
@@ -2778,6 +2837,12 @@ public final class Workspace {
             actions.add(() -> newFile(file));
             labels.add(activity.getString(R.string.cl_add_folder_here));
             actions.add(() -> newFolder(file));
+            // Folder management: jump the workspace root into this folder so
+            // the tree starts here without re-walking the SAF chain each time.
+            if (!externalProjectRoot && activeProject != null && isInside(file, activeProject)) {
+                labels.add("Set as main folder");
+                actions.add(() -> setMainFolderTo(file));
+            }
         }
         // A raiz do projeto aberto nao pode ser renomeada/apagada pelo menu.
         if (!externalProjectRoot) {
@@ -2791,6 +2856,48 @@ public final class Workspace {
             }
         }
         ui.showMenu(anchor, labels, actions);
+    }
+
+    /**
+     * Folder management: makes a sub-folder of the open tree the main folder.
+     * The selected folder becomes the project root (tagged as a game root
+     * when it holds game.project / main.lua); the parent walk stays available
+     * through the tree's "Up to <name>" header row.
+     */
+    private void setMainFolderTo(File folder) {
+        if (disposed || folder == null || !folder.isDirectory()
+                || activeProject == null || !isInside(folder, activeProject)) {
+            return;
+        }
+        if (editor != null && editor.hasUnsavedTabs()) {
+            toast(activity.getString(R.string.cl_save_before_play));
+            return;
+        }
+        workspaceParentChain.add(activeProject);
+        selectProjectInternal(folder, activeSafStorage);
+        toast("Main folder → " + folder.getName());
+    }
+
+    /** Stack of folders left when diving into sub-folders as main folder. */
+    private final List<File> workspaceParentChain = new ArrayList<>();
+
+    /** True when a folder is a horizons game root (game.project or main.lua inside). */
+    private boolean isGameRoot(File folder) {
+        return childFile(folder, "game.project") != null
+                || childFile(folder, "main.lua") != null;
+    }
+
+    /** Pops one level back toward the original main folder. */
+    private void popMainFolder() {
+        if (workspaceParentChain.isEmpty()) return;
+        File parent = workspaceParentChain.remove(workspaceParentChain.size() - 1);
+        if (editor != null && editor.hasUnsavedTabs()) {
+            toast(activity.getString(R.string.cl_save_before_play));
+            workspaceParentChain.add(parent);
+            return;
+        }
+        selectProjectInternal(parent, activeSafStorage);
+        toast("Main folder → " + parent.getName());
     }
 
     private void showMoveDestinationMenu(final File target) {
@@ -3160,6 +3267,36 @@ public final class Workspace {
         return f.isFile() ? f : null;
     }
 
+    /** Walks a relative path ("game/entities/player.lua") to a file, SAF or plain File. */
+    private File resolveRelativeFile(File root, String rel) {
+        File dir = root;
+        String[] parts = rel.replace('\\', '/').split("/");
+        for (int i = 0; i < parts.length - 1; i++) {
+            String seg = parts[i];
+            if (seg.isEmpty() || seg.equals(".")) continue;
+            if (seg.equals("..")) return null;
+            if (activeSafStorage != null && activeSafStorage.contains(dir)) {
+                try {
+                    File next = null;
+                    for (DirectSafStorage.Entry e : activeSafStorage.list(dir)) {
+                        if (e.directory && e.name.equals(seg)) { next = e.file; break; }
+                    }
+                    if (next == null) return null;
+                    dir = next;
+                } catch (IOException e) {
+                    return null;
+                }
+            } else {
+                File next = new File(dir, seg);
+                if (!next.isDirectory()) return null;
+                dir = next;
+            }
+        }
+        String leaf = parts[parts.length - 1];
+        if (leaf.isEmpty()) return dir.isDirectory() ? dir : null;
+        return childFile(dir, leaf);
+    }
+
     /** AI assistant over the current project (BYOK). */
     private void showHorizonsAi() {
         HorizonsAi.Host host = new HorizonsAi.Host() {
@@ -3179,6 +3316,16 @@ public final class Workspace {
             @Override public String currentFileContent() {
                 try {
                     File f = editor.isOpen() ? editor.getFile() : null;
+                    return f == null ? null : readFileForAi(f);
+                } catch (Exception e) {
+                    return null;
+                }
+            }
+            @Override public String readProjectFile(String relPath) {
+                File project = activeProject;
+                if (project == null || relPath == null || relPath.contains("..")) return null;
+                try {
+                    File f = resolveRelativeFile(project, relPath);
                     return f == null ? null : readFileForAi(f);
                 } catch (Exception e) {
                     return null;
@@ -3512,6 +3659,13 @@ public final class Workspace {
             return;
         }
 
+        // A genuinely different project resets the folder chain; setMainFolderTo
+        // pushes the old root before calling in, so it is preserved there.
+        if (changingProject && storage != null && workspaceParentChain.size() > 0) {
+            File deepest = workspaceParentChain.get(0);
+            boolean sameTree = storage.contains(deepest) || sameFile(deepest, project);
+            if (!sameTree) workspaceParentChain.clear();
+        }
 
         activeSafStorage = storage;
         activeProject = project;

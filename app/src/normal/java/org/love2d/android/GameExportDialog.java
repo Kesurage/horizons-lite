@@ -141,6 +141,8 @@ final class GameExportDialog {
                 chooser.dismiss();
                 showAndroid(activity, projectId, projectName, storage, true, onExport);
             });
+        // Cross-platform targets: PC, Linux, Web (offline) — macOS/iOS held.
+        addOtherPlatforms(activity, options, storage, chooser, projectName);
 
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(false);
@@ -180,6 +182,56 @@ final class GameExportDialog {
             window.setLayout(Math.max(1, Math.min(dp(activity, 420), availableWidth)),
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+    }
+
+    /** One row that opens the cross-platform panel (PC / Linux / Web / held). */
+    private static void addOtherPlatforms(Activity activity, LinearLayout options,
+                                          DirectSafStorage storage, Dialog chooser,
+                                          String projectName) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
+        row.setMinimumHeight(dp(activity, 80));
+        row.setBackground(new RippleDrawable(
+            ColorStateList.valueOf((Workspace.COLOR_IMAGE & 0x00ffffff) | 0x22000000),
+            rounded(activity, Workspace.COLOR_FIELD, Workspace.COLOR_BORDER, 12), null));
+        TextView tag = new TextView(activity);
+        tag.setText("PC·LNX·WEB");
+        tag.setTextColor(Workspace.COLOR_TEXT);
+        tag.setTextSize(10);
+        tag.setTypeface(Typeface.DEFAULT_BOLD);
+        tag.setGravity(Gravity.CENTER);
+        GradientDrawable chip = new GradientDrawable();
+        chip.setColor(Workspace.COLOR_IMAGE);
+        chip.setCornerRadius(dp(activity, 8));
+        tag.setBackground(chip);
+        LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(dp(activity, 52), dp(activity, 40));
+        row.addView(tag, tagLp);
+
+        LinearLayout labels = new LinearLayout(activity);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(activity);
+        name.setText("Other platforms");
+        name.setTextColor(Workspace.COLOR_TEXT);
+        name.setTextSize(16);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        labels.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        TextView description = new TextView(activity);
+        description.setText("PC (Windows), Linux and Web builds — plus macOS/iOS guidance.");
+        description.setTextSize(12);
+        description.setTextColor(Workspace.COLOR_MUTED);
+        labels.addView(description, new LinearLayout.LayoutParams(-1, -2));
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> {
+            chooser.dismiss();
+            HorizonsPlatformExport.show(activity, null, projectName, storage);
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        if (options.getChildCount() > 0) params.topMargin = dp(activity, 10);
+        options.addView(row, params);
     }
 
     private static void addFormat(Activity activity, LinearLayout options, int title, int detail,
