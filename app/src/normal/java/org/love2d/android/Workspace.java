@@ -707,7 +707,7 @@ public final class Workspace {
 
     /** HUD press feedback: shrink on touch, spring back on release. */
     private static void pressScale(View view) {
-        view.setOnTouchListener((v, android.view.MotionEvent event) -> {
+        view.setOnTouchListener((android.view.View v, android.view.MotionEvent event) -> {
             switch (event.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
                     v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).start();
