@@ -575,6 +575,7 @@ final class HorizonsAi {
                 aLp.topMargin = dp(4);
                 row.addView(active, aLp);
             }
+            final int idx = i;
             row.setClickable(true);
             row.setOnClickListener(v -> {
                 if (pickerDialog != null && pickerDialog.isShowing()) pickerDialog.dismiss();
@@ -582,7 +583,7 @@ final class HorizonsAi {
                     provider = id;
                     prefs().edit().putString(KEY_PROVIDER, id).apply();
                     refreshProviderUi();
-                    bubble("system", PROVIDER_NAMES[i] + (PROVIDER_TOOLS[i]
+                    bubble("system", PROVIDER_NAMES[idx] + (PROVIDER_TOOLS[idx]
                             ? " — agent harness active (tools + skills)."
                             : " — single-shot replies (no tool loop)."));
                 }
